@@ -5,6 +5,24 @@ from app import create_app
 from models import db, Client, ClientAction, Payment, User, ClientCredential, SellingDay, MonthlySalesActivity
 
 
+def test_business_master_report_is_read_only_and_excludes_archived(client, app):
+    with app.app_context():
+        db.session.add_all([
+            Client(name="Activo", business_name="Tienda", sale_date=date(2026, 1, 1), signup_date=date(2026, 1, 2), status="active", email="privado@example.com"),
+            Client(name="Archivado", business_name="Otro", archived_at=datetime(2026, 1, 3)),
+        ])
+        db.session.commit()
+    response = client.get('/api/exports/business-master-report')
+    assert response.status_code == 200
+    data = response.get_json()['data']
+    assert data['archived_clients'] == 1
+    assert [c['name'] for c in data['clients']] == ['Activo']
+    assert 'email' not in data['clients'][0]
+    assert 'analysis' in data and 'payments' in data and 'expenses' in data
+    with app.app_context():
+        assert Client.query.count() == 2
+
+
 def test_sales_report_combines_all_months_and_excludes_archived_clients(client, app):
     with app.app_context():
         db.session.add_all([

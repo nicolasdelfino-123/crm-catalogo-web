@@ -1,4 +1,5 @@
 import PaymentBreakdownModal from "../components/PaymentBreakdownModal";
+import { printBusinessReport } from "../app/businessReport";
 import { paymentBreakdown } from "../app/paymentBreakdown";
 import { TRAFFIC_LIGHT_COLORS, trafficLightLabel } from "../app/trafficLights";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -94,11 +95,11 @@ export function createDashboardPage(dependencies) {
             <button
               type="button"
               className="secondary"
-              onClick={() => downloadApiFile("/exports/business-master.xlsx", "maestro-negocio-crm.xlsx")
+              onClick={() => printBusinessReport(api)
                 .catch((error) => window.alert(error.message))}
             >
               <Download size={17} />
-              Exportar Excel maestro
+              Exportar PDF maestro
             </button>
             <button className="primary" onClick={() => goClients()}>
               <Users size={18} />

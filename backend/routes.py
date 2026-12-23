@@ -2535,3 +2535,32 @@ def export_business_master():
             f"No se pudo generar el Excel maestro: {type(exc).__name__}: {exc}",
             500,
         )
+
+
+@api.get("/exports/business-master-report")
+def business_master_report():
+    """Read-only data for the printable report; never exposes credentials."""
+    from saas_analysis import build_saas_analysis
+
+    today = date.today()
+    clients = Client.query.filter(Client.archived_at.is_(None)).all()
+    payments = Payment.query.filter(Payment.client_id.in_([c.id for c in clients])).all()
+    return ok({
+        "as_of": today.isoformat(),
+        "analysis": build_saas_analysis(clients, payments, today),
+        "archived_clients": Client.query.filter(Client.archived_at.isnot(None)).count(),
+        "clients": [{"id": c.id, "name": c.name, "business_name": c.business_name,
+                     "status": c.status, "country": c.country, "source": c.acquisition_source,
+                     "currency": c.currency, "amount": float(c.payment_amount) if c.payment_amount is not None else None,
+                     "sale_date": iso(c.sale_date), "signup_date": iso(c.signup_date),
+                     "cancelled_date": iso(c.cancelled_date)} for c in clients],
+        "payments": [{"client_id": p.client_id, "amount": float(p.amount) if p.amount is not None else None,
+                      "currency": p.currency, "type": p.payment_type, "status": p.status,
+                      "paid_at": iso(p.paid_at), "due_date": iso(p.due_date)} for p in payments],
+        "expenses": [{"date": iso(e.expense_date), "amount": float(e.amount), "category": e.category} for e in Expense.query.all()],
+        "selling_days": [iso(d.selling_date) for d in SellingDay.query.all()],
+        "monthly_activity": [a.to_dict() for a in MonthlySalesActivity.query.all()],
+        "messages": [m.to_dict() for m in MessageLog.query.all()],
+        "prospecting": [p.to_dict() for p in ProspectingLog.query.all()],
+        "outcomes": [o.to_dict() for o in ProspectingOutcome.query.all()],
+    })
