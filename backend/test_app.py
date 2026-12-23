@@ -5,6 +5,22 @@ from app import create_app
 from models import db, Client, ClientAction, Payment, User, ClientCredential, SellingDay, MonthlySalesActivity
 
 
+def test_sales_report_combines_all_months_and_excludes_archived_clients(client, app):
+    with app.app_context():
+        db.session.add_all([
+            Client(name="Venta", business_name="Negocio", sale_date=date(2026, 8, 9)),
+            Client(name="Archivado", business_name="Otro", sale_date=date(2026, 8, 10), archived_at=datetime(2026, 8, 11)),
+            SellingDay(selling_date=date(2026, 8, 8)),
+            MonthlySalesActivity(month_start=date(2026, 9, 1), messages_sent=25),
+        ])
+        db.session.commit()
+    report = client.get("/api/dashboard/sales-report").get_json()["data"]
+    assert report == [
+        {"month": "2026-09", "selling_days": [], "sales": [], "messages_sent": 25},
+        {"month": "2026-08", "selling_days": ["2026-08-08"], "sales": [{"date": "2026-08-09", "name": "Venta", "business_name": "Negocio"}], "messages_sent": 0},
+    ]
+
+
 def test_selling_days_are_persistent_editable_and_filtered_by_month(client, app):
     assert client.get("/api/dashboard/selling-days?month=2026-08").get_json()["data"] == []
 

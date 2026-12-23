@@ -616,6 +616,33 @@ export function createDashboardPage(dependencies) {
     const [messagesInput, setMessagesInput] = useState("0");
     const [messagesSaved, setMessagesSaved] = useState(false);
     const [savingMessages, setSavingMessages] = useState(false);
+    const [exportingSales, setExportingSales] = useState(false);
+    async function exportSalesPdf() {
+      const reportWindow = window.open("", "_blank");
+      if (!reportWindow) {
+        window.alert("Permití las ventanas emergentes para exportar el informe.");
+        return;
+      }
+      setExportingSales(true);
+      try {
+        const months = await api("/dashboard/sales-report");
+        const escape = (value) => String(value ?? "").replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character]);
+        const content = months.map((month) => `
+          <section><h2>${escape(fmtMonth(month.month))}</h2>
+          <p><strong>${month.sales.length}</strong> ventas concretadas · <strong>${month.selling_days.length}</strong> días de venta · <strong>${month.messages_sent}</strong> mensajes enviados</p>
+          <h3>Días marcados en verde</h3><p>${month.selling_days.length ? month.selling_days.map((day) => escape(fmtDate(day))).join(", ") : "Sin días marcados"}</p>
+          <h3>Ventas concretadas</h3>${month.sales.length ? `<table><thead><tr><th>Fecha</th><th>Cliente</th><th>Negocio</th></tr></thead><tbody>${month.sales.map((sale) => `<tr><td>${escape(fmtDate(sale.date))}</td><td>${escape(sale.name)}</td><td>${escape(sale.business_name || "—")}</td></tr>`).join("")}</tbody></table>` : "<p>Sin ventas registradas</p>"}</section>`).join("");
+        reportWindow.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Informe de ventas</title><style>body{font:14px Arial,sans-serif;color:#18201d;margin:36px}h1{font-size:24px}h2{color:#20754a;border-bottom:1px solid #cddbd3;padding-bottom:8px}h3{font-size:14px;margin-bottom:6px}section{margin-top:28px;break-inside:avoid}table{border-collapse:collapse;width:100%}th,td{text-align:left;border-bottom:1px solid #ddd;padding:7px}th{background:#e9f4ed}@media print{body{margin:12mm}thead{display:table-header-group}}</style></head><body><h1>Informe de ventas</h1><p>Todos los meses con actividad registrada</p>${content || "<p>No hay actividad de ventas registrada.</p>"}</body></html>`);
+        reportWindow.document.close();
+        reportWindow.focus();
+        reportWindow.print();
+      } catch (error) {
+        reportWindow.close();
+        window.alert(error.message);
+      } finally {
+        setExportingSales(false);
+      }
+    }
     const [kanbanItems, setKanbanItems] = useState(items);
     const [draggedActionId, setDraggedActionId] = useState(null);
     const [kanbanDropTarget, setKanbanDropTarget] = useState(null);
@@ -1304,6 +1331,9 @@ export function createDashboardPage(dependencies) {
                 </label>
                 {metricKey === "sold_clients_month" && (
                   <div className="dashboard-messages-sent-editor">
+                    <button type="button" className="secondary small" disabled={exportingSales} onClick={exportSalesPdf}>
+                      <Download size={15} /> {exportingSales ? "Preparando…" : "Exportar PDF · Todos los meses"}
+                    </button>
                     <label>
                       Mensajes enviados
                       <input

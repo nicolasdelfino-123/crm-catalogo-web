@@ -2135,6 +2135,25 @@ def sold_clients_by_month():
     ])
 
 
+@api.get("/dashboard/sales-report")
+def sales_report():
+    months = {}
+
+    def month_data(day):
+        month = day.strftime("%Y-%m")
+        return months.setdefault(month, {"month": month, "selling_days": [], "sales": [], "messages_sent": 0})
+
+    for client in Client.query.filter(Client.archived_at.is_(None), Client.sale_date.isnot(None)).order_by(Client.sale_date, Client.name).all():
+        month_data(client.sale_date)["sales"].append({
+            "date": iso(client.sale_date), "name": client.name, "business_name": client.business_name,
+        })
+    for day in SellingDay.query.order_by(SellingDay.selling_date).all():
+        month_data(day.selling_date)["selling_days"].append(iso(day.selling_date))
+    for activity in MonthlySalesActivity.query.all():
+        month_data(activity.month_start)["messages_sent"] = activity.messages_sent or 0
+    return ok([months[key] for key in sorted(months, reverse=True)])
+
+
 @api.get("/dashboard/selling-days")
 def selling_days_by_month():
     month = request.args.get("month", date.today().strftime("%Y-%m"))
