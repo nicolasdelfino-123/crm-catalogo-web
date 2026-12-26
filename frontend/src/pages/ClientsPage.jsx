@@ -1011,6 +1011,9 @@ export function createClientsPage(dependencies) {
         const selectedContent = document.createElement("div");
         selectedContent.appendChild(range.extractContents());
         wrapper.innerHTML = sanitizeSalesProcessHtml(selectedContent.innerHTML);
+        // Una selección completa es una sola marca, incluso si ya contenía
+        // fragmentos marcados del mismo tipo.
+        wrapper.querySelectorAll(`[data-sales-mark="${kind}"]`).forEach((mark) => mark.replaceWith(...mark.childNodes));
         range.insertNode(wrapper);
       }
       selection.removeAllRanges();

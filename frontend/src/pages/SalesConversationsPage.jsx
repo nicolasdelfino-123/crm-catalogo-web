@@ -21,6 +21,8 @@ export default function SalesConversationsPage({ api, Editor, active }) {
       template.innerHTML = client.conversation_content.slice("__RICH_TEXT__".length);
       template.content.querySelectorAll("span[data-sales-mark]").forEach((node) => {
         const kind = node.getAttribute("data-sales-mark");
+        // Las marcas anidadas de un mismo tipo pertenecen a la marca exterior.
+        if (node.parentElement?.closest(`[data-sales-mark="${kind}"]`)) return;
         function markedText(element) {
           return [...element.childNodes].map((child) => {
             if (child.nodeType === Node.TEXT_NODE) return child.textContent;
