@@ -36,7 +36,7 @@ export function createClientsPage(dependencies) {
         return;
       }
       let wrapper = ["b", "strong"].includes(tag) ? document.createElement("strong") : target;
-      if (tag === "span" && ["cierre", "precio", "objecion"].includes(node.getAttribute("data-sales-mark"))) {
+      if (tag === "span" && ["cierre", "precio", "objecion", "recontacto"].includes(node.getAttribute("data-sales-mark"))) {
         wrapper = document.createElement("span");
         wrapper.setAttribute("data-sales-mark", node.getAttribute("data-sales-mark"));
       }
@@ -1074,6 +1074,7 @@ export function createClientsPage(dependencies) {
             <button type="button" className="sales-mark-button mark-cierre" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("cierre")}>Cierre</button>
             <button type="button" className="sales-mark-button mark-precio" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("precio")}>Precio</button>
             <button type="button" className="sales-mark-button mark-objecion" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("objecion")}>Objeción</button>
+            <button type="button" className="sales-mark-button mark-recontacto" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("recontacto")}>Recontacto</button>
           </div>
           <div
             ref={editorRef}
