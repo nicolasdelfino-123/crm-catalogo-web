@@ -395,7 +395,7 @@ export default function App() {
     dashboard: <Dashboard goClients={() => navigate("clients")} goPendingNotes={() => navigate("pending-notes")} />,
     "pending-notes": <PendingNotesPage api={api} DetailModal={DetailModal} ClientForm={ClientForm} badge={badge} stageMonthNumber={stageMonthNumber} />,
     clients: <Clients />,
-    "sales-conversations": <SalesConversationsPage api={api} Editor={ClientSalesProcess} active={page === "sales-conversations"} />,
+    "sales-conversations": <SalesConversationsPage api={api} Editor={ClientSalesProcess} active={page === "sales-conversations"} acquisitionOptions={ACQUISITION_OPTIONS} acquisitionLabel={acquisitionLabel} />,
     agenda: <Agenda />,
     payments: <Payments />,
     expenses: <Expenses />,

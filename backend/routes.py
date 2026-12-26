@@ -684,7 +684,7 @@ def sales_conversations_list():
                .order_by(func.lower(Client.name), Client.id).all())
     return ok([{"id": client.id, "name": client.name, "business_name": client.business_name,
                 "status": client.status, "sale_date": iso(client.sale_date),
-                "conversation_content": client.sales_process or "",
+                "conversation_content": client.sales_process or "", "acquisition_source": client.acquisition_source,
                 "has_conversation": bool(unescape(re.sub(r"<[^>]*>", "", (client.sales_process or "")[len("__RICH_TEXT__"):])).strip()) if (client.sales_process or "").startswith("__RICH_TEXT__") else bool((client.sales_process or "").strip())}
                for client in clients])
 
