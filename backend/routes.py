@@ -356,6 +356,10 @@ def apply_client(client, data, partial=False):
     for field in ["followers_count", "publications_count", "active_products_count", "web_sales_count"]:
         if field in data:
             setattr(client, field, max(0, int(data[field] or 0)))
+    if "vps_removed" in data:
+        if not isinstance(data["vps_removed"], bool):
+            raise ValueError("Baja en VPS debe ser verdadero o falso")
+        client.vps_removed = data["vps_removed"]
     if "service_stage_manual" in data:
         client.service_stage_manual = bool(data["service_stage_manual"])
     if "signup_date" in data or "next_renewal_date" in data:

@@ -107,3 +107,11 @@
 .story-status-controls{flex-wrap:nowrap!important}.story-status-controls select{width:auto!important;min-width:43px;padding:0 3px}.story-status-error{display:block;color:var(--red);font-size:10px}.story-status-controls .icon-btn:disabled{opacity:.5}
 .story-status-list{margin:0;padding:0 0 5px;list-style:none;color:var(--green);font-size:11px;line-height:1.45}
 .client-story-badges{display:flex;flex-wrap:wrap;gap:4px;min-width:110px}.client-story-badges .badge{display:inline-block;white-space:nowrap}.client-stories-empty{color:var(--muted);font-size:11px}.mobile-list .mobile-client-stories{grid-column:1/-1}.mobile-list .mobile-client-stories dd{white-space:normal;overflow:visible}
+
+.clients-page .table-wrap tbody tr.vps-removed, .clients-page .table-wrap tbody tr.vps-removed:hover { background: #d9f1df; }
+.clients-page .mobile-list article.vps-removed { background: #d9f1df; }
+.vps-removal-switch { position: relative; width: 42px; height: 24px; border: 0; border-radius: 20px; background: #aab5ae; padding: 2px; vertical-align: middle; }
+.vps-removal-switch span { display: block; width: 20px; height: 20px; border-radius: 50%; background: white; transition: transform .15s; }
+.vps-removal-switch[aria-checked="true"] { background: #1f7450; }
+.vps-removal-switch[aria-checked="true"] span { transform: translateX(18px); }
+.vps-removal-switch:disabled { opacity: .6; cursor: wait; }

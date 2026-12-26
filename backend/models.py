@@ -57,6 +57,7 @@ class Client(db.Model):
     payment_amount = db.Column(db.Numeric(14, 2), nullable=False, default=0)
     sale_date = db.Column(db.Date, index=True)
     cancelled_date = db.Column(db.Date)
+    vps_removed = db.Column(db.Boolean, nullable=False, default=False)
     commercial_signup_date = db.Column(db.Date, index=True)
     signup_date = db.Column(db.Date, nullable=False, default=date.today, index=True)
     next_renewal_date = db.Column(db.Date, index=True)
@@ -127,7 +128,7 @@ class Client(db.Model):
             "payment_amount": float(self.payment_amount or 0), "sale_date": iso(self.sale_date),
             "commercial_signup_date": iso(self.commercial_signup_date), "signup_date": iso(self.signup_date),
             "next_renewal_date": iso(self.next_renewal_date), "status": self.status,
-            "cancelled_date": iso(self.cancelled_date),
+            "cancelled_date": iso(self.cancelled_date), "vps_removed": bool(self.vps_removed),
             "traffic_light": self.traffic_light or "red",
             "monthly_payment_indicator": self.monthly_payment_indicator(today),
             "service_stage": self.service_stage, "link_in_bio_status": self.link_in_bio_status,

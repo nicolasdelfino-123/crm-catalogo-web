@@ -2249,3 +2249,20 @@ def test_billing_day_indicator_clamps_short_months_and_keeps_semáforo_independe
     assert customer.traffic_light == 'lilac'
     customer.status = 'cancelled'
     assert customer.monthly_payment_indicator(date(2026, 2, 27))['status'] == 'not_applicable'
+
+
+def test_vps_removal_flag_persists_and_validates(client):
+    response = client.post('/api/clients', json={
+        'name': 'Baja VPS', 'business_name': 'Negocio', 'sale_date': '2026-01-01',
+        'signup_date': '2026-01-01', 'country': 'Argentina', 'currency': 'ARS',
+        'status': 'cancelled',
+    })
+    customer = response.get_json()['data']
+    url = f"/api/clients/{customer['id']}"
+    assert customer['vps_removed'] is False
+    assert client.patch(url, json={'vps_removed': True}).status_code == 200
+    items = client.get('/api/clients?status=cancelled').get_json()['data']['items']
+    assert next(item for item in items if item['id'] == customer['id'])['vps_removed'] is True
+    assert client.patch(url, json={'vps_removed': 'false'}).status_code == 422
+    assert client.get(url).get_json()['data']['vps_removed'] is True
+    assert client.patch(url, json={'vps_removed': False}).get_json()['data']['vps_removed'] is False

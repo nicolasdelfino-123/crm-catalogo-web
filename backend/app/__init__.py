@@ -135,6 +135,9 @@ def create_app(test_config=None):
         if "cancelled_date" not in columns:
             db.session.execute(text("ALTER TABLE client ADD COLUMN cancelled_date DATE"))
             db.session.commit()
+        if "vps_removed" not in columns:
+            db.session.execute(text("ALTER TABLE client ADD COLUMN vps_removed BOOLEAN DEFAULT FALSE NOT NULL"))
+            db.session.commit()
         if "sale_date" not in columns:
             db.session.execute(text("ALTER TABLE client ADD COLUMN sale_date DATE"))
             db.session.commit()

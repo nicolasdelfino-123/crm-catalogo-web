@@ -2040,6 +2040,7 @@ export function createClientsPage(dependencies) {
     const [renewalQuery, setRenewalQuery] = useState("");
     const [toast, setToast] = useState("");
     const [updatingTrafficLight, setUpdatingTrafficLight] = useState(new Set());
+    const [updatingVps, setUpdatingVps] = useState(new Set());
     const [sort, setSort] = useState({ by: "billing_day", dir: "asc" });
     const indicatorMonth = stageMonth === "custom" ? customStageMonth : stageMonth;
     const indicatorStage = [null, "first_month", "second_month", "third_month"][Number(indicatorMonth)] || `month_${indicatorMonth}`;
@@ -2146,6 +2147,24 @@ export function createClientsPage(dependencies) {
         });
       }
     }
+    async function toggleVpsRemoved(event, client) {
+      event.stopPropagation();
+      if (updatingVps.has(client.id)) return;
+      const next = !client.vps_removed;
+      setUpdatingVps((ids) => new Set(ids).add(client.id));
+      setData((previous) => ({ ...previous, items: previous.items.map((item) => item.id === client.id ? { ...item, vps_removed: next } : item) }));
+      try {
+        await api(`/clients/${client.id}`, { method: "PATCH", body: JSON.stringify({ vps_removed: next }) });
+      } catch (error) {
+        setData((previous) => ({ ...previous, items: previous.items.map((item) => item.id === client.id ? { ...item, vps_removed: !next } : item) }));
+        window.alert(error.message);
+      } finally {
+        setUpdatingVps((ids) => { const nextIds = new Set(ids); nextIds.delete(client.id); return nextIds; });
+      }
+    }
+    function vpsSwitch(client) {
+      return <button type="button" role="switch" aria-checked={Boolean(client.vps_removed)} aria-label={`Baja en VPS de ${client.name}`} className="vps-removal-switch" disabled={updatingVps.has(client.id)} onClick={(event) => toggleVpsRemoved(event, client)}><span /></button>;
+    }
     const renewalClientList = renewalCurrency
       ? data.renewal_clients?.[renewalCurrency] || []
       : [];
@@ -2247,6 +2266,7 @@ export function createClientsPage(dependencies) {
                       toggle={toggleSort}
                     />
                     <th>Estado</th>
+                    {status === "cancelled" && <th>Baja en VPS</th>}
                     {status === "cancelled" && (
                       <Th label="Fecha de cancelación" name="cancelled_date" sort={sort} toggle={toggleSort} />
                     )}
@@ -2276,7 +2296,7 @@ export function createClientsPage(dependencies) {
                 </thead>
                 <tbody>
                   {data.items.map((c) => (
-                    <tr key={c.id} onClick={() => setSelected(c.id)}>
+                    <tr key={c.id} className={status === "cancelled" && c.vps_removed ? "vps-removed" : ""} onClick={() => setSelected(c.id)}>
                       <td className="billing-day-cell">
                         <strong className={`billing-day-number ${c.monthly_payment_indicator?.status || "not_applicable"}`} title={billingIndicatorTitle(c)} aria-label={`${c.status === "no_signup" ? "Sin alta" : `Día de cobro ${billingDay(c.signup_date)}`}. ${billingIndicatorTitle(c)}`}>{c.status === "no_signup" ? "—" : billingDay(c.signup_date)}</strong>
                       </td>
@@ -2295,6 +2315,7 @@ export function createClientsPage(dependencies) {
                         />
                       </td>
                       <td>{badge(c.status)}</td>
+                      {status === "cancelled" && <td>{vpsSwitch(c)}</td>}
                       {status === "cancelled" && <td>{fmtDate(c.cancelled_date)}</td>}
                       <td>{badge(c.service_stage)}</td>
                       <td>
@@ -2350,7 +2371,7 @@ export function createClientsPage(dependencies) {
             </div>
             <div className="mobile-list">
               {data.items.map((c) => (
-                <article key={c.id} onClick={() => setSelected(c.id)}>
+                <article key={c.id} className={status === "cancelled" && c.vps_removed ? "vps-removed" : ""} onClick={() => setSelected(c.id)}>
                   <div>
                     <div className="avatar small">
                       {c.name
@@ -2383,6 +2404,7 @@ export function createClientsPage(dependencies) {
                     </IconButton>
                   </div>
                   <dl>
+                    {status === "cancelled" && <div><dt>Baja en VPS</dt><dd>{vpsSwitch(c)}</dd></div>}
                     {status === "cancelled" && (
                       <div><dt>Fecha de cancelación</dt><dd>{fmtDate(c.cancelled_date)}</dd></div>
                     )}
