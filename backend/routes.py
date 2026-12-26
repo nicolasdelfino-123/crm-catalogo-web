@@ -5,6 +5,8 @@ import base64
 import hashlib
 import zipfile
 import unicodedata
+import re
+from html import unescape
 from xml.sax.saxutils import escape
 from datetime import date, datetime, timedelta
 from flask import Blueprint, jsonify, request, Response, current_app
@@ -674,6 +676,16 @@ def credentials_delete(client_id):
         db.session.delete(client.credential)
         db.session.commit()
     return ok(None, "Credenciales eliminadas")
+
+
+@api.get("/sales-conversations")
+def sales_conversations_list():
+    clients = (Client.query.filter(Client.archived_at.is_(None), Client.status != "lead")
+               .order_by(func.lower(Client.name), Client.id).all())
+    return ok([{"id": client.id, "name": client.name, "business_name": client.business_name,
+                "status": client.status, "sale_date": iso(client.sale_date),
+                "has_conversation": bool(unescape(re.sub(r"<[^>]*>", "", (client.sales_process or "")[len("__RICH_TEXT__"):])).strip()) if (client.sales_process or "").startswith("__RICH_TEXT__") else bool((client.sales_process or "").strip())}
+               for client in clients])
 
 
 @api.get("/clients/<int:client_id>/sales-process")

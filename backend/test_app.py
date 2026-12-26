@@ -2266,3 +2266,27 @@ def test_vps_removal_flag_persists_and_validates(client):
     assert client.patch(url, json={'vps_removed': 'false'}).status_code == 422
     assert client.get(url).get_json()['data']['vps_removed'] is True
     assert client.patch(url, json={'vps_removed': False}).get_json()['data']['vps_removed'] is False
+
+
+def test_sales_conversations_list_uses_existing_process_and_live_status(client):
+    def create(name, status):
+        return client.post('/api/clients', json={
+            'name': name, 'business_name': name, 'sale_date': '2026-01-01',
+            'signup_date': '2026-01-01', 'country': 'Argentina', 'currency': 'ARS', 'status': status,
+        }).get_json()['data']
+    active = create('Venta activa', 'active')
+    cancelled = create('Venta cancelada', 'cancelled')
+    lead = create('Prospecto', 'lead')
+    url = f"/api/clients/{cancelled['id']}/sales-process"
+    assert client.put(url, json={'content': '__RICH_TEXT__<strong>Hola</strong><br>Venta'}).status_code == 200
+    items = {item['id']: item for item in client.get('/api/sales-conversations').get_json()['data']}
+    assert lead['id'] not in items
+    assert items[active['id']]['has_conversation'] is False
+    assert items[cancelled['id']]['has_conversation'] is True
+    assert items[cancelled['id']]['status'] == 'cancelled'
+    assert client.get(url).get_json()['data']['content'].endswith('<strong>Hola</strong><br>Venta')
+    client.put(url, json={'content': '__RICH_TEXT__<div><br></div>'})
+    items = {item['id']: item for item in client.get('/api/sales-conversations').get_json()['data']}
+    assert items[cancelled['id']]['has_conversation'] is False
+    client.delete(f"/api/clients/{cancelled['id']}")
+    assert cancelled['id'] not in [item['id'] for item in client.get('/api/sales-conversations').get_json()['data']]

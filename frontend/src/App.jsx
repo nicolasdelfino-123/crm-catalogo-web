@@ -12,6 +12,8 @@ import "./saas-analysis.css";
 import PendingNotesPage from "./pages/PendingNotesPage";
 import AppShell from "./app/AppShell";
 import TabPages from "./app/TabPages";
+import SalesConversationsPage from "./pages/SalesConversationsPage";
+import "./sales-conversations.css";
 import "./expenses.css";
 import "./payment-summary.css";
 import "./vps.css";
@@ -306,7 +308,7 @@ function Empty() {
 const messagePages = createMessagesPage({ api, ACQUISITION_OPTIONS, acquisitionLabel, fmtDate, fmtMonth, useEscapeClose, IconButton, Empty });
 const { Messages, dateKey, fromDateKey, addDays, startOfWeek, fmtHours } = messagePages;
 const clientPages = createClientsPage({ api, downloadApiFile, LABEL, ACQUISITION_OPTIONS, ACTION_PRESETS, acquisitionLabel, instagramUrl, externalUrl, fmtDate, billingDay, fmtMoney, addCalendarMonth, stageForDates, stageLabel, badge, dateKey, useEscapeClose, IconButton, Toast, Loading, Empty });
-const { Clients, ClientForm, DetailModal, PaymentEditor } = clientPages;
+const { Clients, ClientForm, DetailModal, PaymentEditor, ClientSalesProcess } = clientPages;
 const agendaPages = createAgendaPage({ api, ACTION_PRESETS, fmtDate, dateKey, badge, useEscapeClose, IconButton, Toast, Empty, ClientForm, DetailModal });
 const { Agenda, AgendaNewAction, AgendaActionEditor } = agendaPages;
 const { Dashboard } = createDashboardPage({ api, downloadApiFile, LABEL, fmtDate, fmtMonth, monthKey, nextMonthKey, fmtMoney, dateKey, fromDateKey, addDays, startOfWeek, clientBillingDateInMonth, badge, useEscapeClose, IconButton, Loading, Empty, ClientForm, DetailModal, AgendaNewAction, AgendaActionEditor });
@@ -393,6 +395,7 @@ export default function App() {
     dashboard: <Dashboard goClients={() => navigate("clients")} goPendingNotes={() => navigate("pending-notes")} />,
     "pending-notes": <PendingNotesPage api={api} DetailModal={DetailModal} ClientForm={ClientForm} badge={badge} stageMonthNumber={stageMonthNumber} />,
     clients: <Clients />,
+    "sales-conversations": <SalesConversationsPage api={api} Editor={ClientSalesProcess} active={page === "sales-conversations"} />,
     agenda: <Agenda />,
     payments: <Payments />,
     expenses: <Expenses />,

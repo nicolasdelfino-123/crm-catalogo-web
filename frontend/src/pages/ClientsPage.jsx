@@ -915,9 +915,10 @@ export function createClientsPage(dependencies) {
     );
   }
 
-  function ClientSalesProcess({ clientId }) {
+  function ClientSalesProcess({ clientId, onSaved, onDirtyChange }) {
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [loadFailed, setLoadFailed] = useState(false);
     const [editing, setEditing] = useState(false);
     const [bold, setBold] = useState(false);
     const [message, setMessage] = useState("");
@@ -929,7 +930,7 @@ export function createClientsPage(dependencies) {
           const loadedContent = decodeSalesProcess(data.content || "");
           contentRef.current = loadedContent;
         })
-        .catch((error) => setMessage(error.message))
+        .catch((error) => { setMessage(error.message); setLoadFailed(true); })
         .finally(() => setLoading(false));
     }, [clientId]);
     useEffect(() => {
@@ -951,6 +952,9 @@ export function createClientsPage(dependencies) {
         setEditing(false);
         setBold(false);
         setMessage("Proceso de venta guardado correctamente.");
+        onSaved?.();
+        onDirtyChange?.(false);
+        window.dispatchEvent(new Event("crm-sales-conversations-updated"));
       } catch (error) {
         setMessage(error.message);
       } finally {
@@ -993,6 +997,7 @@ export function createClientsPage(dependencies) {
       selection.removeAllRanges();
       selection.addRange(range);
       contentRef.current = editor.innerHTML;
+      onDirtyChange?.(true);
     }
     function pastePlainText(event) {
       event.preventDefault();
@@ -1025,13 +1030,13 @@ export function createClientsPage(dependencies) {
             aria-multiline="true"
             aria-labelledby={`sales-process-label-${clientId}`}
             data-placeholder="Pegá o escribí acá el proceso de venta de este cliente..."
-            onInput={(event) => { contentRef.current = event.currentTarget.innerHTML; }}
+            onInput={(event) => { contentRef.current = event.currentTarget.innerHTML; onDirtyChange?.(true); }}
             onBeforeInput={handleBeforeInput}
             onPaste={pastePlainText}
           />
           {message && <p className="credential-message" role="status">{message}</p>}
           <div className="form-actions">
-            <button type="button" className="secondary" onClick={() => { setEditing(true); setMessage(""); }} disabled={editing || saving}><Edit3 size={16} />Editar</button>
+            <button type="button" className="secondary" onClick={() => { setEditing(true); setMessage(""); }} disabled={editing || saving || loadFailed}><Edit3 size={16} />Editar</button>
             <button className="primary" disabled={!editing || saving}><Save size={16} />{saving ? "Guardando..." : "Guardar proceso"}</button>
           </div>
         </form>
@@ -2527,5 +2532,5 @@ export function createClientsPage(dependencies) {
     );
   }
 
-  return { Clients, ClientForm, DetailModal, PaymentEditor };
+  return { Clients, ClientForm, DetailModal, PaymentEditor, ClientSalesProcess };
 }
