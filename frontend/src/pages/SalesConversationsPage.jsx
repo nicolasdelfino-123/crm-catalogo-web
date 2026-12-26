@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Search, MessageSquareText, ChevronRight, X, Users, FileText } from "lucide-react";
+import { Search, MessageSquareText, ChevronRight, ChevronDown, X, Users, FileText } from "lucide-react";
 
 const statusLabels = { active: "Activo", at_risk: "En riesgo", cancelled: "Dado de baja", paused: "Pausado", no_signup: "Sin alta" };
 
@@ -11,6 +11,30 @@ export default function SalesConversationsPage({ api, Editor, active }) {
   const [filter, setFilter] = useState("all");
   const [selected, setSelected] = useState(null);
   const [dirty, setDirty] = useState(false);
+  const [marksView, setMarksView] = useState(null);
+  const [expandedMarks, setExpandedMarks] = useState({});
+  const marks = useMemo(() => {
+    const result = { cierre: [], precio: [], objecion: [] };
+    clients.forEach((client) => {
+      if (!client.conversation_content?.startsWith("__RICH_TEXT__")) return;
+      const template = document.createElement("template");
+      template.innerHTML = client.conversation_content.slice("__RICH_TEXT__".length);
+      template.content.querySelectorAll("span[data-sales-mark]").forEach((node) => {
+        const kind = node.getAttribute("data-sales-mark");
+        function markedText(element) {
+          return [...element.childNodes].map((child) => {
+            if (child.nodeType === Node.TEXT_NODE) return child.textContent;
+            if (child.nodeType !== Node.ELEMENT_NODE) return "";
+            if (child.tagName === "BR") return "\n";
+            return markedText(child);
+          }).join("");
+        }
+        const text = markedText(node).trim();
+        if (result[kind] && text) result[kind].push({ client, text });
+      });
+    });
+    return result;
+  }, [clients]);
   const load = useCallback(async () => {
     try {
       const result = await api("/sales-conversations");
@@ -30,6 +54,14 @@ export default function SalesConversationsPage({ api, Editor, active }) {
       (filter === "all" || (filter === "saved" ? client.has_conversation : filter === "missing" ? !client.has_conversation : client.status === filter)));
   }, [clients, query, filter]);
   const savedCount = clients.filter((client) => client.has_conversation).length;
+  const allMarksExpanded = marksView && marks[marksView].length > 0 && marks[marksView].every((mark, index) => expandedMarks[`${marksView}-${mark.client.id}-${index}`]);
+  function toggleAllMarks() {
+    setExpandedMarks((previous) => {
+      const next = { ...previous };
+      marks[marksView].forEach((mark, index) => { next[`${marksView}-${mark.client.id}-${index}`] = !allMarksExpanded; });
+      return next;
+    });
+  }
   const current = clients.find((client) => client.id === selected);
   function closeConversation() {
     if (dirty && !window.confirm("Tenés cambios sin guardar. ¿Querés cerrar de todos modos?")) return;
@@ -37,7 +69,12 @@ export default function SalesConversationsPage({ api, Editor, active }) {
     setSelected(null);
   }
   return <section className="page sales-library">
-    <div className="sales-library-hero"><div><span className="sales-library-eyebrow">Biblioteca comercial</span><h2>Conversaciones de venta</h2><p>Guardá las conversaciones de tus ventas y compartí ejemplos con tu equipo.</p></div><div className="sales-library-count"><FileText size={20} /><div><strong>{savedCount}</strong><span>conversaciones guardadas</span></div></div></div>
+    <div className="sales-library-hero"><div><span className="sales-library-eyebrow">Biblioteca comercial</span><h2>Conversaciones de venta</h2><p>Guardá las conversaciones de tus ventas y compartí ejemplos con tu equipo.</p></div><div className="sales-library-cards"><button type="button" className="sales-library-count" onClick={() => { setMarksView(null); setFilter("saved"); setQuery(""); }}><FileText size={20} /><div><strong>{savedCount}</strong><span>conversaciones guardadas</span></div></button><button type="button" className="sales-library-count sales-count-cierre" aria-pressed={marksView === "cierre"} onClick={() => setMarksView(marksView === "cierre" ? null : "cierre")}><div><strong>{marks.cierre.length}</strong><span>Cierres</span></div></button><button type="button" className="sales-library-count sales-count-precio" aria-pressed={marksView === "precio"} onClick={() => setMarksView(marksView === "precio" ? null : "precio")}><div><strong>{marks.precio.length}</strong><span>Precios</span></div></button><button type="button" className="sales-library-count sales-count-objecion" aria-pressed={marksView === "objecion"} onClick={() => setMarksView(marksView === "objecion" ? null : "objecion")}><div><strong>{marks.objecion.length}</strong><span>Objeciones</span></div></button></div></div>
+    {marksView && <div className="sales-marks-list"><div className="sales-library-list-head"><div>{marksView === "cierre" ? "Cierres guardados" : marksView === "precio" ? "Precios guardados" : "Objeciones guardadas"} <span>{marks[marksView].length}</span></div><div className="sales-marks-actions"><button type="button" className="text-btn" onClick={toggleAllMarks} disabled={!marks[marksView].length}>{allMarksExpanded ? "Compactar todos" : "Desplegar todos"}</button><button type="button" className="text-btn" onClick={() => setMarksView(null)}>Cerrar</button></div></div>{marks[marksView].length ? marks[marksView].map((mark, index) => {
+      const key = `${marksView}-${mark.client.id}-${index}`;
+      const expanded = !!expandedMarks[key];
+      return <div className="sales-mark-entry" key={key}><button type="button" className="sales-mark-toggle" aria-expanded={expanded} onClick={() => setExpandedMarks((previous) => ({ ...previous, [key]: !previous[key] }))}><span><strong>{mark.client.name}</strong> · {mark.client.business_name}</span>{expanded ? <ChevronDown size={18} /> : <ChevronRight size={18} />}</button>{expanded && <div className="sales-mark-row"><span data-sales-mark={marksView}>{mark.text}</span><button type="button" className="text-btn sales-mark-open" onClick={() => setSelected(mark.client.id)}>Abrir conversación</button></div>}</div>;
+    }) : <p className="sales-library-empty">Todavía no hay textos marcados. Seleccioná texto en una conversación, marcálo y guardá el proceso.</p>}</div>}
     <div className="sales-library-tools"><label className="sales-library-search"><Search size={18} /><span className="sr-only">Buscar cliente o negocio</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar cliente o negocio..." /></label><label className="sales-library-filter"><span>Mostrar</span><select value={filter} onChange={(event) => setFilter(event.target.value)}><option value="all">Todos los clientes</option><option value="saved">Con conversación</option><option value="missing">Sin conversación</option><option value="active">Activos</option><option value="cancelled">Dados de baja</option><option value="at_risk">En riesgo</option><option value="paused">Pausados</option><option value="no_signup">Sin alta</option></select></label></div>
     <div className="sales-library-list"><div className="sales-library-list-head"><div><Users size={16} /> Clientes vendidos <span>{visible.length}</span></div><small>Elegí un cliente para ver o cargar su conversación</small></div>
       {loading ? <p className="sales-library-empty">Cargando clientes…</p> : error ? <p className="sales-library-empty" role="alert">{error} <button className="text-btn" onClick={load}>Reintentar</button></p> : !visible.length ? <p className="sales-library-empty">No se encontraron clientes con esos filtros.</p> : visible.map((client) => <button className="sales-library-row" type="button" key={client.id} onClick={() => setSelected(client.id)}><span className="sales-library-avatar">{client.name.trim().slice(0, 1).toUpperCase()}</span><span className="sales-library-name"><strong>{client.name}</strong><small>{client.business_name}</small></span><span className={`sales-library-status status-${client.status}`}>{statusLabels[client.status] || client.status}</span><span className={`sales-library-saved ${client.has_conversation ? "is-saved" : ""}`}><MessageSquareText size={15} />{client.has_conversation ? "Guardada" : "Sin cargar"}</span><ChevronRight size={18} className="sales-library-chevron" /></button>)}

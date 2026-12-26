@@ -35,7 +35,11 @@ export function createClientsPage(dependencies) {
         target.appendChild(document.createElement("br"));
         return;
       }
-      const wrapper = ["b", "strong"].includes(tag) ? document.createElement("strong") : target;
+      let wrapper = ["b", "strong"].includes(tag) ? document.createElement("strong") : target;
+      if (tag === "span" && ["cierre", "precio", "objecion"].includes(node.getAttribute("data-sales-mark"))) {
+        wrapper = document.createElement("span");
+        wrapper.setAttribute("data-sales-mark", node.getAttribute("data-sales-mark"));
+      }
       [...node.childNodes].forEach((child) => appendSafe(child, wrapper));
       if (wrapper !== target) target.appendChild(wrapper);
       if (tag === "div" || tag === "p") target.appendChild(document.createElement("br"));
@@ -969,6 +973,51 @@ export function createClientsPage(dependencies) {
       }
       setBold(nextBold);
     }
+    function markSelection(kind) {
+      const selection = window.getSelection();
+      const editor = editorRef.current;
+      if (!selection || !selection.rangeCount || selection.isCollapsed || !editor?.contains(selection.anchorNode) || !editor.contains(selection.focusNode)) {
+        setMessage("Seleccioná el texto que querés marcar.");
+        return;
+      }
+      const range = selection.getRangeAt(0);
+      const startMark = selection.anchorNode?.parentElement?.closest(`[data-sales-mark="${kind}"]`);
+      const endMark = selection.focusNode?.parentElement?.closest(`[data-sales-mark="${kind}"]`);
+      if (startMark && startMark === endMark && editor.contains(startMark)) {
+        // Separar la selección de la marca permite quitar solo el tramo elegido.
+        const before = document.createRange();
+        before.selectNodeContents(startMark);
+        before.setEnd(range.startContainer, range.startOffset);
+        const after = document.createRange();
+        after.selectNodeContents(startMark);
+        after.setStart(range.endContainer, range.endOffset);
+        const selected = range.cloneContents();
+        const fragment = document.createDocumentFragment();
+        for (const part of [before.cloneContents(), selected, after.cloneContents()]) {
+          if (!part.hasChildNodes()) continue;
+          if (part === selected) {
+            fragment.appendChild(part);
+          } else {
+            const mark = document.createElement("span");
+            mark.dataset.salesMark = kind;
+            mark.appendChild(part);
+            fragment.appendChild(mark);
+          }
+        }
+        startMark.replaceWith(fragment);
+      } else {
+        const wrapper = document.createElement("span");
+        wrapper.dataset.salesMark = kind;
+        const selectedContent = document.createElement("div");
+        selectedContent.appendChild(range.extractContents());
+        wrapper.innerHTML = sanitizeSalesProcessHtml(selectedContent.innerHTML);
+        range.insertNode(wrapper);
+      }
+      selection.removeAllRanges();
+      contentRef.current = editor.innerHTML;
+      onDirtyChange?.(true);
+      setMessage("Marca actualizada. Guardá el proceso para actualizar la biblioteca.");
+    }
     function insertTextAtCursor(insertedText, useBold) {
       const editor = editorRef.current;
       const selection = window.getSelection();
@@ -1019,6 +1068,9 @@ export function createClientsPage(dependencies) {
           <div className="sales-process-toolbar">
             <label id={`sales-process-label-${clientId}`}>Cómo fue la venta</label>
             <IconButton type="button" label={bold ? "Desactivar negrita" : "Activar negrita"} onMouseDown={(event) => event.preventDefault()} onClick={toggleBold} disabled={!editing} className={bold ? "active" : ""}><strong>B</strong></IconButton>
+            <button type="button" className="sales-mark-button mark-cierre" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("cierre")}>Cierre</button>
+            <button type="button" className="sales-mark-button mark-precio" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("precio")}>Precio</button>
+            <button type="button" className="sales-mark-button mark-objecion" disabled={!editing} onMouseDown={(event) => event.preventDefault()} onClick={() => markSelection("objecion")}>Objeción</button>
           </div>
           <div
             ref={editorRef}
