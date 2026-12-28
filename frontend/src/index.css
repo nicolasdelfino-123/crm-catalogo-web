@@ -115,3 +115,5 @@
 .vps-removal-switch[aria-checked="true"] { background: #1f7450; }
 .vps-removal-switch[aria-checked="true"] span { transform: translateX(18px); }
 .vps-removal-switch:disabled { opacity: .6; cursor: wait; }
+
+.traffic-light.purple,.traffic-dot.purple{background:#821044}

@@ -332,7 +332,7 @@ def apply_client(client, data, partial=False):
             raise ValueError("Completá los campos obligatorios: " + ", ".join(missing))
     if data.get("status") and data["status"] not in STATUSES:
         raise ValueError("Estado inválido")
-    if data.get("traffic_light") and data["traffic_light"] not in ("red", "yellow", "green", "lilac"):
+    if data.get("traffic_light") and data["traffic_light"] not in ("red", "yellow", "green", "lilac", "purple"):
         raise ValueError("Semáforo inválido")
     if "story_statuses" in data:
         statuses = data["story_statuses"]
@@ -510,6 +510,7 @@ def clients_list():
         column = func.extract("day", Client.signup_date)
     elif sort_by == "traffic_light":
         column = case(
+            (Client.traffic_light == "purple", 0),
             (Client.traffic_light == "red", 1),
             (Client.traffic_light == "yellow", 2),
             (Client.traffic_light == "green", 3),
@@ -1822,7 +1823,7 @@ def dashboard():
     traffic_light_clients = [c for c in clients if c.status != "cancelled"]
     traffic_light_counts = {
         color: sum(1 for client in traffic_light_clients if (client.traffic_light or "red") == color)
-        for color in ("red", "yellow", "green", "lilac")
+        for color in ("red", "yellow", "green", "lilac", "purple")
     }
 
     def client_item(client):

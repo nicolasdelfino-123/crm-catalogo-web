@@ -2371,7 +2371,7 @@ export function createClientsPage(dependencies) {
                           type="button"
                           className={`traffic-light ${c.traffic_light || "red"}`}
                           aria-label={`Semáforo de ${c.name}: ${trafficLightLabel(c.traffic_light)}. Cambiar color`}
-                          title={`${trafficLightLabel(c.traffic_light)}. Clic para cambiar: rojo, amarillo, verde, lila (excelente)`}
+                          title={`${trafficLightLabel(c.traffic_light)}. Clic para cambiar: rojo, morado (baja directa), amarillo, verde, lila (excelente)`}
                           disabled={updatingTrafficLight.has(c.id)}
                           onClick={(event) => cycleTrafficLight(event, c)}
                         />

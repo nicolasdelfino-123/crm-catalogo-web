@@ -115,6 +115,7 @@ export function createDashboardPage(dependencies) {
           <button type="button" className="metric metric-button traffic-summary-card" onClick={() => setShowTrafficLights(true)} aria-label="Abrir resumen de semáforos">
             <span className="traffic-summary-icon"><List size={20} /></span>
             <div><small>Semáforo</small><strong className="traffic-summary-counts">
+              <span title="Morado · Baja directa" aria-label={`${data.traffic_lights?.purple || 0} clientes para baja directa`}><i className="traffic-dot purple" />{data.traffic_lights?.purple || 0}</span>
               <span><i className="traffic-dot red" />{data.traffic_lights?.red || 0}</span>
               <span><i className="traffic-dot yellow" />{data.traffic_lights?.yellow || 0}</span>
               <span title="Verde"><i className="traffic-dot green" />{data.traffic_lights?.green || 0}</span>
@@ -419,7 +420,7 @@ export function createDashboardPage(dependencies) {
     const [clients, setClients] = useState(items);
     const [updating, setUpdating] = useState(new Set());
     useEscapeClose(onClose);
-    const colorRank = order === "green_first" ? { lilac: 1, green: 2, yellow: 3, red: 4 } : { red: 1, yellow: 2, green: 3, lilac: 4 };
+    const colorRank = order === "green_first" ? { lilac: 1, green: 2, yellow: 3, red: 4, purple: 5 } : { purple: 1, red: 2, yellow: 3, green: 4, lilac: 5 };
     const visibleClients = clients.filter((client) => {
       const matchesQuery = `${client.name} ${client.business_name || ""}`
         .toLocaleLowerCase("es")
@@ -449,10 +450,10 @@ export function createDashboardPage(dependencies) {
       }
     }
     return <div className="modal-layer"><section className="dashboard-metric-modal traffic-modal" role="dialog" aria-modal="true" aria-labelledby="traffic-modal-title">
-      <div className="modal-head"><div><span className="eyebrow">Resumen por color · Lila: clientes excelentes</span><h2 id="traffic-modal-title">Semáforo de clientes</h2></div><IconButton label="Cerrar" onClick={onClose}><X /></IconButton></div>
+      <div className="modal-head"><div><span className="eyebrow">Resumen por color · Lila: excelentes · Morado: baja directa</span><h2 id="traffic-modal-title">Semáforo de clientes</h2></div><IconButton label="Cerrar" onClick={onClose}><X /></IconButton></div>
       <div className="traffic-modal-toolbar">
         <label className="search"><Search size={17} /><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Buscar cliente o negocio…" autoFocus /></label>
-        <label className="filter"><ArrowUpDown size={17} /><select value={order} onChange={(event) => setOrder(event.target.value)}><option value="green_first">Lila (excelentes) → verde → amarillo → rojo</option><option value="red_first">Rojo → amarillo → verde → lila (excelentes)</option></select></label>
+        <label className="filter"><ArrowUpDown size={17} /><select value={order} onChange={(event) => setOrder(event.target.value)}><option value="green_first">Lila (excelentes) → verde → amarillo → rojo → morado (baja directa)</option><option value="red_first">Morado (baja directa) → rojo → amarillo → verde → lila (excelentes)</option></select></label>
       </div>
       <div className="traffic-color-filter-row">
         <label className="dashboard-status-filter">
@@ -463,6 +464,7 @@ export function createDashboardPage(dependencies) {
             <option value="green">Solo verdes</option>
             <option value="yellow">Solo amarillos</option>
             <option value="red">Solo rojos</option>
+            <option value="purple">Morados · Baja directa</option>
           </select>
         </label>
         <span className="traffic-client-count">

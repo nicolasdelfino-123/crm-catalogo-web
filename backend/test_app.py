@@ -417,7 +417,7 @@ def test_dashboard_includes_traffic_light_counts_and_clients(client, app):
         ])
         db.session.commit()
     summary = client.get("/api/dashboard/summary").get_json()["data"]
-    assert summary["traffic_lights"] == {"red": 1, "yellow": 1, "green": 1, "lilac": 0}
+    assert summary["traffic_lights"] == {"red": 1, "yellow": 1, "green": 1, "lilac": 0, "purple": 0}
     assert {item["traffic_light"] for item in summary["details"]["traffic_lights"]} == {"red", "yellow", "green"}
     assert {item["name"] for item in summary["details"]["traffic_lights"]} == {"Rojo", "Amarillo", "Verde"}
     assert next(item for item in summary["details"]["traffic_lights"] if item["name"] == "Rojo")["website_url"] == "https://uno.example.com"
@@ -2290,3 +2290,20 @@ def test_sales_conversations_list_uses_existing_process_and_live_status(client):
     assert items[cancelled['id']]['has_conversation'] is False
     client.delete(f"/api/clients/{cancelled['id']}")
     assert cancelled['id'] not in [item['id'] for item in client.get('/api/sales-conversations').get_json()['data']]
+
+
+def test_purple_traffic_light_is_saved_counted_and_sorted(client, app):
+    with app.app_context():
+        customer = Client(name="Baja directa", business_name="Negocio", country="Argentina", currency="ARS", status="active", traffic_light="red")
+        db.session.add(customer)
+        db.session.commit()
+        customer_id = customer.id
+    response = client.patch(f"/api/clients/{customer_id}", json={"traffic_light": "purple"})
+    assert response.status_code == 200
+    assert response.get_json()["data"]["status"] == "active"
+    assert response.get_json()["data"]["traffic_light"] == "purple"
+    summary = client.get("/api/dashboard/summary").get_json()["data"]
+    assert summary["traffic_lights"]["purple"] == 1
+    assert any(row["id"] == customer_id and row["traffic_light"] == "purple" for row in summary["details"]["traffic_lights"])
+    rows = client.get("/api/clients?sort_by=traffic_light&sort_dir=asc").get_json()["data"]["items"]
+    assert rows[0]["id"] == customer_id
