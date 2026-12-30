@@ -2282,6 +2282,12 @@ def test_sales_conversations_list_uses_existing_process_and_live_status(client):
     items = {item['id']: item for item in client.get('/api/sales-conversations').get_json()['data']}
     assert lead['id'] not in items
     assert items[active['id']]['has_conversation'] is False
+    assert items[active['id']]['sale_date'] == '2026-01-01'
+    assert items[active['id']]['signup_date'] == '2026-01-01'
+    pending = create('Venta sin alta', 'no_signup')
+    pending_items = {item['id']: item for item in client.get('/api/sales-conversations').get_json()['data']}
+    assert pending_items[pending['id']]['sale_date'] == '2026-01-01'
+    assert pending_items[pending['id']]['signup_date'] is None
     assert items[cancelled['id']]['has_conversation'] is True
     assert items[cancelled['id']]['status'] == 'cancelled'
     assert client.get(url).get_json()['data']['content'].endswith('<strong>Hola</strong><br>Venta')
