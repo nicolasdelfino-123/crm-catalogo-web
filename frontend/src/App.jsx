@@ -10,6 +10,7 @@ import {
 import { createSaasPage } from "./pages/SaasPage";
 import "./saas-analysis.css";
 import PendingNotesPage from "./pages/PendingNotesPage";
+import ThemeToggle from "./components/ThemeToggle";
 import AppShell from "./app/AppShell";
 import TabPages from "./app/TabPages";
 import SalesConversationsPage from "./pages/SalesConversationsPage";
@@ -346,7 +347,7 @@ function Login({ onAuthenticated }) {
     } finally { setLoading(false); }
   };
   return (
-    <main className="login-page"><section className="login-card">
+    <main className="login-page"><ThemeToggle /><section className="login-card">
       <div className="login-brand"><span>F</span></div><p className="login-eyebrow">Catálogo Web</p>
       <h1>Ingresá al CRM</h1><p className="login-copy">Usá tu cuenta de administrador para continuar.</p>
       <form onSubmit={submit}>

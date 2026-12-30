@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { LogOut, Menu, X } from "lucide-react";
+import ThemeToggle from "../components/ThemeToggle";
 import { CRM_TABS, titleForTab } from "./navigation";
 
 function IconButton({ label, children, ...props }) {
@@ -38,6 +39,7 @@ function Header({ activeTab, onMenu, onLogout }) {
         }).format(new Date())}</p>
       </div>
       <div className="header-session">
+        <ThemeToggle />
         <div className="status-dot"><i />Sistema operativo</div>
         <button className="logout-btn" onClick={onLogout} title="Cerrar sesión">
           <LogOut size={17} /><span>Salir</span>

@@ -5,9 +5,9 @@
 .expense-form input,
 .expense-form select {
   min-height: 40px;
-  border: 1px solid #cbd5cf;
+  border: 1px solid var(--theme-border, #cbd5cf);
   border-radius: 5px;
-  background: #fff;
+  background: var(--theme-surface, #fff);
   padding: 8px 10px;
   color: var(--ink);
 }
@@ -24,11 +24,11 @@
   border: 1px solid var(--line);
   border-left: 4px solid var(--green);
   border-radius: 7px;
-  background: #fff;
+  background: var(--theme-surface, #fff);
 }
 
 .balance-card.spent { border-left-color: var(--amber); }
-.balance-card.contribution { border-left-color: var(--green); background: #f4faf6; }
+.balance-card.contribution { border-left-color: var(--green); background: var(--theme-surface-soft, #f4faf6); }
 .balance-card.server-net { border-left-color: var(--blue); background: var(--blue-bg); }
 .balance-card.final { background: var(--green-bg); }
 .balance-card.final.negative { border-left-color: var(--red); background: var(--red-bg); }
@@ -47,12 +47,12 @@
   margin-bottom: 18px;
   padding: 18px;
   border: 1px solid var(--line);
-  background: #fff;
+  background: var(--theme-surface, #fff);
 }
 
 .expense-form-title { grid-column: 1 / -1; }
 .expense-form-title h3 { margin: 4px 0 0; font: 700 17px Manrope; }
-.expense-form label { display: grid; gap: 5px; color: #57645d; font-size: 11px; font-weight: 600; }
+.expense-form label { display: grid; gap: 5px; color: var(--theme-muted, #57645d); font-size: 11px; font-weight: 600; }
 .expense-form-actions { display: flex; gap: 8px; }
 .expenses-table table { min-width: 850px; }
 .expenses-table td:last-child { white-space: nowrap; }

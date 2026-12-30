@@ -1,0 +1,48 @@
+/* Shared theme tokens. Day colors stay in each component as fallbacks. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  background: #111b16;
+  color: #e4eee7;
+  --ink: #e4eee7;
+  --muted: #a4b8ab;
+  --line: #3b5143;
+  --theme-surface: #1b2922;
+  --theme-surface-soft: #22332a;
+  --theme-surface-hover: #2b3e32;
+  --theme-text: #e4eee7;
+  --theme-muted: #a4b8ab;
+  --theme-border: #3b5143;
+  --theme-green: #83d9aa;
+  --theme-green-bg: #203e2c;
+  --theme-red: #ffa49c;
+  --theme-red-bg: #472a2a;
+  --theme-amber: #f2cd80;
+  --theme-amber-bg: #443921;
+  --theme-blue: #93cbed;
+  --theme-blue-bg: #233b49;
+  --theme-violet: #c5b0ed;
+  --theme-violet-bg: #38304c;
+  --green: #83d9aa;
+  --green-bg: #203e2c;
+  --red: #ffa49c;
+  --red-bg: #472a2a;
+  --amber: #f2cd80;
+  --amber-bg: #443921;
+  --blue: #93cbed;
+  --blue-bg: #233b49;
+  --violet: #c5b0ed;
+  --violet-bg: #38304c;
+}
+body { background: inherit; color: inherit; }
+input, select, textarea { color: inherit; }
+input::placeholder, textarea::placeholder { color: var(--muted); opacity: 1; }
+.theme-toggle { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex-shrink: 0; min-height: 36px; padding: 7px 11px; border: 1px solid var(--line); border-radius: 6px; background: var(--theme-surface, #fff); color: var(--ink); font-size: 12px; font-weight: 600; }
+.theme-toggle:hover { background: var(--theme-surface-hover, #edf1ee); }
+.login-page > .theme-toggle { position: absolute; top: 16px; right: 16px; }
+.login-page { position: relative; padding-top: 70px; }
+@media (max-width: 680px) {
+  .header-session { gap: 6px; }
+  .header-session .theme-toggle { padding: 7px; }
+  .header-session .theme-toggle span { display: none; }
+}
