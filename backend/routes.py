@@ -9,9 +9,9 @@ import re
 from html import unescape
 from xml.sax.saxutils import escape
 from datetime import date, datetime, timedelta
-from flask import Blueprint, jsonify, request, Response, current_app
+from flask import Blueprint, jsonify, request, Response, current_app, g
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import Integer, case, cast, func, or_
+from sqlalchemy import Integer, case, cast, func, or_, select
 from models import db, iso, Client, ClientAction, StandaloneAction, Payment, Expense, VpsAssignment, ClientMetric, ClientNote, ClientCredential, MessageLog, WorkLog, ProspectingWeekGoal, ProspectingGoal, ProspectingLog, ProspectingOutcome, ActionTemplate, SellingDay, MonthlySalesActivity
 
 api = Blueprint("api", __name__)
@@ -689,6 +689,33 @@ def sales_conversations_list():
                 "conversation_content": client.sales_process or "", "acquisition_source": client.acquisition_source,
                 "has_conversation": bool(unescape(re.sub(r"<[^>]*>", "", (client.sales_process or "")[len("__RICH_TEXT__"):])).strip()) if (client.sales_process or "").startswith("__RICH_TEXT__") else bool((client.sales_process or "").strip())}
                for client in clients])
+
+
+@api.get("/shared-sales-conversations")
+def shared_sales_conversations():
+    """Read only the administrator's sales-library fields for a seller."""
+    if (getattr(g, "crm_user_is_admin", None) is not False
+            or not getattr(g, "crm_workspace_engine", None)
+            or getattr(g, "crm_user_email", "") not in current_app.config["CRM_SHARED_SALES_EMAILS"]):
+        return error("No tenés acceso a esta biblioteca.", 403)
+    statement = (select(Client.id, Client.name, Client.business_name, Client.status,
+                        Client.sale_date, Client.signup_date, Client.sales_process,
+                        Client.acquisition_source)
+                 .where(Client.archived_at.is_(None), Client.status != "lead")
+                 .order_by(func.lower(Client.name), Client.id))
+    # Bypass the seller workspace only for this fixed, read-only column list.
+    with db.engine.connect() as connection:
+        clients = connection.execute(statement).mappings().all()
+    result = []
+    for client in clients:
+        content = client["sales_process"] or ""
+        text_content = unescape(re.sub(r"<[^>]*>", "", content[len("__RICH_TEXT__"):])) if content.startswith("__RICH_TEXT__") else content
+        result.append({"id": client["id"], "name": client["name"], "business_name": client["business_name"],
+                       "status": client["status"], "sale_date": iso(client["sale_date"]),
+                       "signup_date": iso(client["signup_date"]) if client["status"] != "no_signup" else None,
+                       "conversation_content": content, "acquisition_source": client["acquisition_source"],
+                       "has_conversation": bool(text_content.strip())})
+    return ok(result)
 
 
 @api.get("/clients/<int:client_id>/sales-process")

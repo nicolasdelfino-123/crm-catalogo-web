@@ -47,6 +47,8 @@ def create_app(test_config=None):
     )
     if test_config:
         app.config.update(test_config)
+    shared_sales_emails = app.config.get("CRM_SHARED_SALES_EMAILS", os.getenv("CRM_SHARED_SALES_EMAILS", "aureliano@crm.com"))
+    app.config["CRM_SHARED_SALES_EMAILS"] = {email.strip().lower() for email in shared_sales_emails.split(",") if email.strip()}
 
     db.init_app(app)
     bcrypt.init_app(app)
@@ -110,6 +112,8 @@ def create_app(test_config=None):
                 return jsonify({"error": "Sesión inválida"}), 401
             if not user or not user.is_active:
                 return jsonify({"error": "Usuario inactivo o inexistente"}), 401
+            g.crm_user_is_admin = bool(user.is_admin)
+            g.crm_user_email = user.email.strip().lower()
             requested = request.headers.get("X-CRM-Workspace")
             if requested:
                 if not user.is_admin:

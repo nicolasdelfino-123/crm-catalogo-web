@@ -2589,5 +2589,5 @@ export function createClientsPage(dependencies) {
     );
   }
 
-  return { Clients, ClientForm, DetailModal, PaymentEditor, ClientSalesProcess };
+  return { Clients, ClientForm, DetailModal, PaymentEditor, ClientSalesProcess, decodeSalesProcess };
 }

@@ -6,6 +6,8 @@ CRM para organizar clientes, altas, renovaciones, pagos, métricas y acciones de
 
 La cuenta administradora usa la base principal de siempre. Cada vendedor usa una base separada y vacía; el administrador puede elegirla en el selector superior y editarla. No se copian ni reasignan los clientes existentes. Las credenciales de ingreso siguen en la base principal. Es necesario respaldar tanto esa base como las bases de los vendedores y conservar `JWT_SECRET_KEY`.
 
+La biblioteca compartida de conversaciones del administrador es de solo lectura y está habilitada para `aureliano@crm.com`. Incluye los nombres de clientes y negocios, estados, fechas, canal de adquisición y el contenido de las conversaciones; el texto puede contener otros datos personales. No habilita acceso a fichas, credenciales ni pagos. Para cambiar las cuentas autorizadas, configurá `CRM_SHARED_SALES_EMAILS` con emails separados por comas en el entorno del servicio; una cadena vacía deshabilita el acceso.
+
 ### Probar localmente
 
 1. Hacé una copia de respaldo de tu base antes de probar. Para probar datos reales, trabajá con una copia local de la base del VPS, nunca con la conexión del VPS. La clave `JWT_SECRET_KEY` debe ser la misma si querés comprobar credenciales cifradas de clientes.

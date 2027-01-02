@@ -9,13 +9,16 @@ def test_separate_workspaces_and_authorization(tmp_path):
         "TESTING": True,
         "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'admin.db'}",
         "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters",
-        "CRM_SELLER_DATABASES": {"aureliano@example.com": f"sqlite:///{tmp_path / 'seller.db'}"},
+        "CRM_SELLER_DATABASES": {"aureliano@example.com": f"sqlite:///{tmp_path / 'seller.db'}", "other@example.com": f"sqlite:///{tmp_path / 'other.db'}"},
+        "CRM_SHARED_SALES_EMAILS": "aureliano@example.com",
     })
     with app.app_context():
         db.session.add(User(email="admin@example.com", name="Admin", password=generate_password_hash("adminpass").decode(), is_admin=True))
-        db.session.add(Client(name="Cliente privado", business_name="Privado"))
+        db.session.add(Client(name="Cliente privado", business_name="Privado", email="secreto@example.com", sales_process="Conversación de ejemplo"))
         db.session.commit()
     result = app.test_cli_runner().invoke(args=["create-seller"], input="aureliano@example.com\nAureliano\npassword123\npassword123\n")
+    assert result.exit_code == 0, result.output
+    result = app.test_cli_runner().invoke(args=["create-seller"], input="other@example.com\nOtro\npassword123\npassword123\n")
     assert result.exit_code == 0, result.output
     client = app.test_client()
 
@@ -26,8 +29,9 @@ def test_separate_workspaces_and_authorization(tmp_path):
 
     admin = login("admin@example.com", "adminpass")
     seller = login("aureliano@example.com", "password123")
+    other = login("other@example.com", "password123")
     spaces = client.get("/api/workspaces", headers=admin).get_json()["data"]
-    assert len(spaces) == 1 and spaces[0]["name"] == "Aureliano"
+    assert len(spaces) == 2 and spaces[0]["name"] == "Aureliano"
     selected = {**admin, "X-CRM-Workspace": str(spaces[0]["id"])}
 
     def names(headers):
@@ -39,6 +43,16 @@ def test_separate_workspaces_and_authorization(tmp_path):
     assert names(seller) == []
     assert names(selected) == []
     assert client.get("/api/clients/1", headers=seller).status_code == 404
+    assert client.get("/api/clients/1/sales-process", headers=seller).status_code == 404
+    shared_response = client.get("/api/shared-sales-conversations", headers=seller)
+    assert shared_response.status_code == 200
+    shared = shared_response.get_json()["data"]
+    assert len(shared) == 1 and shared[0]["conversation_content"] == "Conversación de ejemplo"
+    assert "email" not in shared[0] and "payment_amount" not in shared[0]
+    assert client.put("/api/shared-sales-conversations", headers=seller, json={"content": "cambio"}).status_code == 405
+    assert client.get("/api/shared-sales-conversations", headers=admin).status_code == 403
+    assert client.get("/api/shared-sales-conversations", headers=other).status_code == 403
+    assert client.get("/user/me", headers=other).get_json()["can_view_shared_sales"] is False
     assert client.get("/api/exports/business-master-report", headers=seller).get_json()["data"]["clients"] == []
     assert client.get("/api/clients", headers={**seller, "X-CRM-Workspace": str(spaces[0]["id"])}).status_code == 403
     assert client.get("/api/workspaces", headers=seller).status_code == 403
@@ -49,6 +63,8 @@ def test_separate_workspaces_and_authorization(tmp_path):
     assert client.patch("/api/clients/1", headers=selected, json={"name": "Venta compartida"}).status_code == 200
     assert names(seller) == ["Venta compartida"]
     assert names(admin) == ["Cliente privado"]
+    assert client.put("/api/clients/1/sales-process", headers=seller, json={"content": "Texto propio"}).status_code == 200
+    assert client.get("/api/shared-sales-conversations", headers=seller).get_json()["data"][0]["conversation_content"] == "Conversación de ejemplo"
     with app.app_context():
         account = User.query.filter_by(email="aureliano@example.com").one()
         account.is_active = False

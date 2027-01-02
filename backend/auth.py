@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, current_app, jsonify, request
 from flask_bcrypt import check_password_hash
 from flask_jwt_extended import create_access_token, get_jwt_identity, jwt_required
 from werkzeug.security import check_password_hash as check_werkzeug_password
@@ -61,4 +61,5 @@ def current_user():
         "name": user.name,
         "role": user.role,
         "is_admin": bool(user.is_admin),
+        "can_view_shared_sales": not user.is_admin and user.email.strip().lower() in current_app.config["CRM_SHARED_SALES_EMAILS"],
     })
