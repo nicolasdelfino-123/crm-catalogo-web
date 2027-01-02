@@ -6,16 +6,17 @@ import re
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
-from datetime import datetime
+from datetime import datetime, time, timedelta, timezone
 from urllib.parse import urlparse
+from zoneinfo import ZoneInfo
 
 from flask import Blueprint, g, jsonify, request
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from models import SharedContact, db
+from models import SharedContact, User, db
 
 shared_contacts = Blueprint("shared_contacts", __name__)
 
@@ -48,6 +49,37 @@ def normalize_contact(platform, value):
 
 def fields(row):
     return {"id": row.id, "platform": row.platform, "name": row.name, "created_at": row.created_at.isoformat() if row.created_at else None}
+
+
+@shared_contacts.get("/counts")
+def counts():
+    local_day = datetime.now(ZoneInfo("America/Argentina/Cordoba")).date()
+    start = datetime.combine(local_day, time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba"))
+    start = start.astimezone(timezone.utc).replace(tzinfo=None)
+    end = start + timedelta(days=1)
+    with db.engine.connect() as connection:
+        if not getattr(g, "crm_user_is_admin", False):
+            rows = connection.execute(select(SharedContact.platform, func.count()).where(
+                SharedContact.created_by == g.crm_user_id, SharedContact.source == "manual",
+                SharedContact.created_at >= start, SharedContact.created_at < end,
+            ).group_by(SharedContact.platform)).all()
+            today = {"instagram": 0, "facebook": 0}
+            today.update({platform: count for platform, count in rows if platform in today})
+            return jsonify({"data": {"today": today}})
+        rows = connection.execute(select(SharedContact.platform, func.count()).group_by(SharedContact.platform)).all()
+        users = connection.execute(select(User.id, User.name).where(User.is_active.is_(True)).order_by(User.name)).all()
+        daily_rows = connection.execute(select(User.id, User.name, SharedContact.platform, func.count())
+            .join(SharedContact, SharedContact.created_by == User.id)
+            .where(SharedContact.source == "manual", SharedContact.created_at >= start, SharedContact.created_at < end)
+            .group_by(User.id, User.name, SharedContact.platform).order_by(User.name)).all()
+    totals = {"instagram": 0, "facebook": 0}
+    totals.update({platform: count for platform, count in rows if platform in totals})
+    people = {user.id: {"id": user.id, "name": user.name, "instagram": 0, "facebook": 0} for user in users}
+    for user_id, name, platform, count in daily_rows:
+        if platform in totals:
+            person = people.setdefault(user_id, {"id": user_id, "name": name, "instagram": 0, "facebook": 0})
+            person[platform] = count
+    return jsonify({"data": {"totals": totals, "today_by_user": list(people.values())}})
 
 
 @shared_contacts.get("/search")

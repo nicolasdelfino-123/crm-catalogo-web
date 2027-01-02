@@ -3,7 +3,7 @@ import { Search, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 
 const networkLabel = { instagram: "Instagram", facebook: "Facebook" };
 
-export default function LeadsPage({ api, uploadApiFile }) {
+export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const [platform, setPlatform] = useState("instagram");
   const [name, setName] = useState("");
   const [result, setResult] = useState(null);
@@ -22,6 +22,18 @@ export default function LeadsPage({ api, uploadApiFile }) {
   const [importResult, setImportResult] = useState(null);
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [counts, setCounts] = useState(null);
+  const [countsError, setCountsError] = useState(false);
+
+  const refreshCounts = useCallback(async () => {
+    try { setCounts(await api("/shared-contacts/counts")); setCountsError(false); }
+    catch { setCounts(null); setCountsError(true); }
+  }, [api]);
+  useEffect(() => {
+    const timer = window.setTimeout(refreshCounts, 0);
+    window.addEventListener("focus", refreshCounts);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshCounts); };
+  }, [refreshCounts]);
 
   function changeSearch(nextPlatform, nextName) {
     requestVersion.current++;
@@ -56,6 +68,7 @@ export default function LeadsPage({ api, uploadApiFile }) {
     try {
       await api("/shared-contacts", { method: "POST", body: JSON.stringify({ platform, name }) });
       setResult(null); setName(""); setMessage("Contacto registrado para todo el equipo.");
+      refreshCounts();
     } catch (err) { setResult(null); setError(`${err.message} Volvé a buscar para comprobar el estado.`); }
     finally { setBusy(false); }
   }
@@ -82,11 +95,26 @@ export default function LeadsPage({ api, uploadApiFile }) {
     try {
       const data = await uploadApiFile("/shared-contacts/import", formData());
       setImportResult(data); setPreview(null);
+      refreshCounts();
     } catch (err) { setImportError(err.message); }
     finally { setImportBusy(false); }
   }
   return <section className="page leads-page">
     <div className="page-intro"><div><h2>Leads compartidos</h2><p>Consultá antes de contactar. Lo que registre una persona del equipo estará disponible para las demás.</p></div></div>
+    <section className="leads-card leads-totals" aria-label={isAdmin ? "Contactos registrados por el equipo" : "Tus contactos registrados hoy"}>
+      <div><h3>{isAdmin ? "Contactos registrados por el equipo" : "Tus contactos registrados hoy"}</h3><p>{isAdmin ? "Incluye los contactos importados y los agregados por todos." : "Contactos que agregaste hoy, sin contar importaciones."}</p></div>
+      <div className="leads-total"><span>Instagram</span><strong>{counts ? (isAdmin ? counts.totals : counts.today).instagram.toLocaleString("es-AR") : "—"}</strong></div>
+      <div className="leads-total"><span>Facebook</span><strong>{counts ? (isAdmin ? counts.totals : counts.today).facebook.toLocaleString("es-AR") : "—"}</strong></div>
+      <button type="button" className="secondary small" onClick={refreshCounts}>Actualizar</button>
+      {countsError && <p className="leads-error" role="alert">No se pudo actualizar el contador. Intentá de nuevo.</p>}
+    </section>
+    {isAdmin && counts?.today_by_user && <section className="leads-card">
+      <h3>Contactos agregados hoy por persona</h3>
+      <p>Cuenta los contactos agregados manualmente hoy; no incluye importaciones.</p>
+      <div className="leads-daily">{counts.today_by_user.map((person) => <div className="leads-daily-row" key={person.id}>
+        <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span>
+      </div>)}</div>
+    </section>}
     <section className="leads-card">
       <h3>Buscar un contacto</h3>
       <form className="leads-search" onSubmit={search}>

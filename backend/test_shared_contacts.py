@@ -49,6 +49,9 @@ def test_shared_contact_search_is_shared_and_duplicates_are_blocked(shared_app):
     client = shared_app.test_client()
     admin = auth(client, "admin@example.com", "adminpass")
     seller = auth(client, "seller@example.com", "password123")
+    assert client.get("/api/shared-contacts/counts").status_code == 401
+    assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"] == {"today": {"facebook": 0, "instagram": 0}}
+    assert client.get("/api/shared-contacts/counts", headers=admin).get_json()["data"]["totals"] == {"facebook": 0, "instagram": 0}
     assert client.get("/api/shared-contacts/search?platform=instagram&q=usuario").status_code == 401
     created = client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": " @Usuario "})
     assert created.status_code == 201
@@ -60,6 +63,12 @@ def test_shared_contact_search_is_shared_and_duplicates_are_blocked(shared_app):
     assert client.post("/api/shared-contacts", headers=seller, json={"platform": "facebook", "name": "a"}).status_code == 422
     assert client.post("/api/shared-contacts", headers=admin, json={"platform": "facebook", "name": "  María   Pérez  "}).status_code == 201
     assert client.get("/api/shared-contacts/search?platform=facebook&q=maria%20perez", headers=seller).get_json()["data"]["exact"]
+    admin_counts = client.get("/api/shared-contacts/counts", headers=admin).get_json()["data"]
+    assert admin_counts["totals"] == {"facebook": 1, "instagram": 1}
+    daily = {person["name"]: person for person in admin_counts["today_by_user"]}
+    assert daily["Vendedor"]["instagram"] == 1 and daily["Vendedor"]["facebook"] == 0
+    assert daily["Admin"]["facebook"] == 1 and daily["Admin"]["instagram"] == 0
+    assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"] == {"today": {"facebook": 0, "instagram": 1}}
 
 
 def test_import_preview_and_import_skip_markers_and_duplicates(shared_app):
@@ -78,6 +87,8 @@ def test_import_preview_and_import_skip_markers_and_duplicates(shared_app):
     imported = client.post("/api/shared-contacts/import", headers=admin, data=form(), content_type="multipart/form-data")
     assert imported.status_code == 200 and imported.get_json()["data"]["inserted"] == 2
     assert client.get("/api/shared-contacts/search?platform=facebook&q=Ana%20Perez", headers=seller).get_json()["data"]["exact"]
+    assert client.get("/api/shared-contacts/counts", headers=admin).get_json()["data"]["totals"]["facebook"] == 2
+    assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"]["today"]["facebook"] == 0
     again = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
     assert again.get_json()["data"]["inserted"] == 0 and again.get_json()["data"]["already_registered"] == 2
     assert client.post("/api/shared-contacts/import/preview", headers=admin, data={"file": (excel(["OTRA", "Persona"]), "wrong.xlsx"), "platform": "facebook"}, content_type="multipart/form-data").status_code == 422

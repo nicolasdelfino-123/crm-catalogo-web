@@ -432,7 +432,7 @@ export default function App() {
     messages: <Messages />,
     "worked-hours": <WorkedHours />,
     prospecting: <Prospecting />,
-    leads: <LeadsPage api={api} uploadApiFile={uploadApiFile} />,
+    leads: <LeadsPage api={api} uploadApiFile={uploadApiFile} isAdmin={session.user?.is_admin} />,
   };
   return (
     <AppShell activeTab={page} onNavigate={navigate} onLogout={logout} workspaces={workspaces} workspace={workspace} onWorkspaceChange={changeWorkspace}>

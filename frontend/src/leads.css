@@ -2,6 +2,14 @@
 .leads-card { margin: 0 0 16px; padding: 22px; border: 1px solid var(--line); border-radius: 9px; background: var(--theme-surface, #fff); }
 .leads-card h3 { margin: 0 0 8px; font-size: 17px; }
 .leads-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.leads-totals { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; }
+.leads-totals > div:first-child { flex: 1 1 250px; }
+.leads-totals p { margin: 4px 0 0; }
+.leads-total { display: grid; gap: 2px; min-width: 110px; padding: 10px 16px; border: 1px solid var(--line); border-radius: 7px; background: var(--theme-surface-soft, #f6f8f6); }
+.leads-total span { color: var(--muted); font-size: 12px; }
+.leads-total strong { color: var(--ink); font-size: 24px; }
+.leads-daily-row { display: flex; flex-wrap: wrap; gap: 12px 24px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 13px; }
+.leads-daily-row strong { flex: 1 1 150px; }
 .leads-search, .leads-import { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
 .leads-search label, .leads-import label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
 .leads-search label:nth-child(2) { flex: 1; min-width: 220px; }
