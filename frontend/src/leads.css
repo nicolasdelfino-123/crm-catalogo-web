@@ -36,7 +36,14 @@
 .lead-followup-form label, .lead-followup-filters label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
 .lead-followup-form .lead-followup-comment { flex-basis: 100%; }
 .lead-followup-comment textarea { width: min(100%, 600px); resize: vertical; }
-.lead-followup-item { padding: 15px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.lead-followup-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.lead-followup-heading p { margin: 0; }
+.lead-followup-step { padding: 5px 10px; border-radius: 999px; background: var(--theme-surface-soft, #f6f8f6); color: var(--muted); font-size: 12px; font-weight: 600; }
+.lead-followup-list .lead-filter-title { margin: 22px 0 0; color: var(--ink); font-weight: 600; }
+.lead-followup-list .lead-followup-filters { margin-top: 10px; }
+.lead-followup-item { margin-top: 12px; padding: 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--theme-surface-soft, #f6f8f6); overflow-wrap: anywhere; }
+.lead-followup-item-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.lead-followup-item-heading span { color: var(--muted); font-size: 12px; }
 .lead-followup-item p { white-space: pre-wrap; color: var(--ink); }
 .lead-followup-item small { color: var(--muted); }
 .lead-followup-item button { margin-top: 10px; }

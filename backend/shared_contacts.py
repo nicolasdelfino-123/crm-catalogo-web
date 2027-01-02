@@ -72,9 +72,12 @@ def save_followup(followup_id=None):
             connection.execute(contact)
             connection.execute(LeadFollowup.__table__.insert().values(**values, owner_id=g.crm_workspace_owner_id, created_by=g.crm_user_id, created_at=datetime.utcnow()))
         else:
-            result = connection.execute(LeadFollowup.__table__.update().where(LeadFollowup.id == followup_id, LeadFollowup.owner_id == g.crm_workspace_owner_id).values(status=status, comment=comment.strip(), contact_date=contact_date, followup_date=followup_date))
+            result = connection.execute(LeadFollowup.__table__.update().where(LeadFollowup.id == followup_id, LeadFollowup.owner_id == g.crm_workspace_owner_id).values(status=status, comment=comment.strip(), contact_date=contact_date, followup_date=followup_date, recontacted=True, updated_at=datetime.utcnow()))
             if not result.rowcount:
                 return fail("Seguimiento no encontrado.", 404)
+        connection.execute(HiddenContactActivityDay.__table__.update().where(
+            HiddenContactActivityDay.user_id == g.crm_workspace_owner_id,
+            HiddenContactActivityDay.day == contact_date).values(hidden=False))
     return jsonify({"data": {"saved": True}}), 201 if followup_id is None else 200
 
 
@@ -108,6 +111,34 @@ def fields(row):
     return {"id": row.id, "platform": row.platform, "name": row.name, "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
+def activity_days(first, last, mode):
+    zone = ZoneInfo("America/Argentina/Cordoba")
+    start = datetime.combine(first, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+    end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+    with db.engine.connect() as connection:
+        states = {row.day: row for row in connection.execute(select(HiddenContactActivityDay.day, HiddenContactActivityDay.reset_at, HiddenContactActivityDay.hidden).where(
+            HiddenContactActivityDay.user_id == g.crm_workspace_owner_id, HiddenContactActivityDay.day >= first, HiddenContactActivityDay.day <= last)).all()} if mode == "contactados" else {}
+        field = LeadFollowup.contact_date if mode == "contactados" else LeadFollowup.followup_date
+        followups = connection.execute(select(LeadFollowup.platform, LeadFollowup.name, field, LeadFollowup.updated_at).where(
+            LeadFollowup.owner_id == g.crm_workspace_owner_id, field >= first, field <= last)).all()
+        contacts = connection.execute(select(SharedContact.platform, SharedContact.normalized, SharedContact.created_at).where(
+            SharedContact.created_by == g.crm_workspace_owner_id, SharedContact.source == "manual",
+            SharedContact.created_at >= start, SharedContact.created_at < end)).all() if mode == "contactados" else []
+    results = {}
+    for platform, normalized, timestamp in contacts:
+        local_day = timestamp.replace(tzinfo=timezone.utc).astimezone(zone).date()
+        if local_day in states and states[local_day].reset_at and timestamp <= states[local_day].reset_at:
+            continue
+        results.setdefault(local_day, set()).add((platform, normalized))
+    for platform, name, local_day, updated_at in followups:
+        if local_day in states and states[local_day].reset_at and updated_at <= states[local_day].reset_at:
+            continue
+        _, normalized = normalize_contact(platform, name)
+        results.setdefault(local_day, set()).add((platform, normalized))
+    return [{"date": local_day.isoformat(), "count": len(entries), "hidden": states[local_day].hidden if local_day in states else False}
+            for local_day, entries in sorted(results.items())]
+
+
 @shared_contacts.get("/activity-calendar")
 def activity_calendar():
     month = request.args.get("month", "")
@@ -121,21 +152,37 @@ def activity_calendar():
             raise ValueError()
     except ValueError:
         return fail("El mes no es válido.", 422)
-    zone = ZoneInfo("America/Argentina/Cordoba")
-    start = datetime.combine(first, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
-    end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
-    statement = select(SharedContact.created_at).where(SharedContact.created_by == g.crm_workspace_owner_id,
-        SharedContact.source == "manual", SharedContact.created_at >= start, SharedContact.created_at < end)
-    with db.engine.connect() as connection:
-        timestamps = connection.execute(statement).scalars().all()
-        hidden = set(connection.execute(select(HiddenContactActivityDay.day).where(
-            HiddenContactActivityDay.user_id == g.crm_workspace_owner_id,
-            HiddenContactActivityDay.day >= first, HiddenContactActivityDay.day <= last)).scalars())
-    counts = {}
-    for value in timestamps:
-        day = value.replace(tzinfo=timezone.utc).astimezone(zone).date()
-        counts[day] = counts.get(day, 0) + 1
-    return jsonify({"data": {"days": [{"date": day.isoformat(), "count": count, "hidden": day in hidden} for day, count in sorted(counts.items())]}})
+    mode = request.args.get("mode", "contactados")
+    if mode not in ("contactados", "recontactos"):
+        return fail("El tipo de actividad no es válido.", 422)
+    return jsonify({"data": {"days": activity_days(first, last, mode)}})
+
+
+@shared_contacts.get("/activity-summary")
+def activity_summary():
+    week, month = request.args.get("week"), request.args.get("month")
+    try:
+        if bool(week) == bool(month):
+            raise ValueError()
+        if week:
+            if not re.fullmatch(r"\d{4}-W\d{2}", week):
+                raise ValueError()
+            year, number = map(int, week.split("-W"))
+            first, last = date.fromisocalendar(year, number, 1), date.fromisocalendar(year, number, 7)
+        else:
+            if not re.fullmatch(r"\d{4}-\d{2}", month):
+                raise ValueError()
+            year, number = map(int, month.split("-"))
+            first, last = date(year, number, 1), date(year, number, monthrange(year, number)[1])
+        if last == date.max:
+            raise ValueError()
+    except (ValueError, OverflowError):
+        return fail("El período no es válido.", 422)
+    mode = request.args.get("mode", "contactados")
+    if mode not in ("contactados", "recontactos"):
+        return fail("El tipo de actividad no es válido.", 422)
+    total = sum(day["count"] for day in activity_days(first, last, mode))
+    return jsonify({"data": {"total": total, "start": first.isoformat(), "end": last.isoformat()}})
 
 
 @shared_contacts.put("/activity-calendar/<day>")
@@ -150,13 +197,27 @@ def set_activity_day(day):
     if not isinstance(data, dict) or not isinstance(data.get("hidden"), bool):
         return fail("Indicá si querés ocultar la marca.", 422)
     with db.engine.begin() as connection:
-        if data["hidden"]:
-            insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
-            connection.execute(insert(HiddenContactActivityDay).values(user_id=g.crm_workspace_owner_id, day=selected).on_conflict_do_nothing(index_elements=["user_id", "day"]))
-        else:
-            connection.execute(HiddenContactActivityDay.__table__.delete().where(
-                HiddenContactActivityDay.user_id == g.crm_workspace_owner_id, HiddenContactActivityDay.day == selected))
+        insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
+        statement = insert(HiddenContactActivityDay).values(user_id=g.crm_workspace_owner_id, day=selected, hidden=data["hidden"])
+        connection.execute(statement.on_conflict_do_update(index_elements=["user_id", "day"], set_={"hidden": data["hidden"]}))
     return jsonify({"data": {"hidden": data["hidden"]}})
+
+
+@shared_contacts.post("/activity-calendar/<day>/reset")
+def reset_activity_day(day):
+    try:
+        selected = date.fromisoformat(day)
+        if selected.isoformat() != day:
+            raise ValueError()
+    except ValueError:
+        return fail("La fecha no es válida.", 422)
+    reset_at = datetime.utcnow()
+    insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
+    statement = insert(HiddenContactActivityDay).values(user_id=g.crm_workspace_owner_id, day=selected, reset_at=reset_at, hidden=False)
+    statement = statement.on_conflict_do_update(index_elements=["user_id", "day"], set_={"reset_at": reset_at, "hidden": False})
+    with db.engine.begin() as connection:
+        connection.execute(statement)
+    return jsonify({"data": {"reset": True}})
 
 
 @shared_contacts.get("/counts")

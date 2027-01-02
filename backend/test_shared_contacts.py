@@ -195,10 +195,20 @@ def test_followups_are_scoped_to_selected_workspace(shared_app):
     assert client.get("/api/shared-contacts/followups", headers=selected).get_json()["data"] == seller_list
     followup_id = seller_list[0]["id"]
     updated = {**payload, "comment": "Hablar el lunes", "contact_date": "2027-01-02"}
+    assert client.put("/api/shared-contacts/activity-calendar/2027-01-02", headers=seller, json={"hidden": True}).status_code == 200
     assert client.put(f"/api/shared-contacts/followups/{followup_id}", headers=admin, json=updated).status_code == 404
     assert client.put(f"/api/shared-contacts/followups/{followup_id}", headers=selected, json=updated).status_code == 200
     assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"][0]["comment"] == "Hablar el lunes"
     assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"][0]["contact_date"] == "2027-01-02"
+    calendar = "/api/shared-contacts/activity-calendar?month=2027-01&mode=contactados"
+    assert client.get(calendar, headers=seller).get_json()["data"]["days"] == [{"date": "2027-01-02", "count": 1, "hidden": False}]
+    assert client.get(calendar, headers=selected).get_json()["data"]["days"][0]["count"] == 1
+    assert client.get(calendar, headers=admin).get_json()["data"]["days"] == []
+    next_calendar = "/api/shared-contacts/activity-calendar?month=2027-01&mode=recontactos"
+    assert client.get(next_calendar, headers=seller).get_json()["data"]["days"][0]["date"] == "2027-01-10"
+    assert client.get("/api/shared-contacts/activity-summary?week=2027-W01&mode=recontactos", headers=seller).get_json()["data"]["total"] == 1
+    assert client.put(f"/api/shared-contacts/followups/{followup_id}", headers=seller, json={**updated, "contact_date": "2027-01-10"}).status_code == 200
+    assert any(day["date"] == "2027-01-10" for day in client.get(calendar, headers=seller).get_json()["data"]["days"])
     assert client.get("/api/shared-contacts/search?platform=instagram&q=prospecto", headers=admin).get_json()["data"]["exact"]
     assert client.get("/api/shared-contacts/followups", headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
     assert client.delete(f"/api/shared-contacts/followups/{followup_id}", headers=admin).status_code == 404
@@ -274,10 +284,19 @@ def test_activity_calendar_shows_only_selected_users_manual_contacts(shared_app)
     assert client.get(path, headers=seller).get_json()["data"]["days"] == expected
     assert client.get(path, headers=selected).get_json()["data"]["days"] == expected
     assert client.get(path, headers=admin).get_json()["data"]["days"] == [{"date": "2027-01-04", "count": 1, "hidden": False}]
+    assert client.get("/api/shared-contacts/activity-summary?month=2027-01", headers=seller).get_json()["data"]["total"] == 3
+    assert client.get("/api/shared-contacts/activity-summary?week=2026-W53", headers=selected).get_json()["data"]["total"] == 3
+    assert client.get("/api/shared-contacts/activity-summary?month=2027-01", headers=admin).get_json()["data"]["total"] == 1
+    assert client.get("/api/shared-contacts/activity-summary?week=2027-W55&month=2027-01", headers=admin).status_code == 422
     assert client.put("/api/shared-contacts/activity-calendar/2027-01-01", headers=selected, json={"hidden": True}).status_code == 200
     assert client.get(path, headers=seller).get_json()["data"]["days"][0] == {"date": "2027-01-01", "count": 2, "hidden": True}
     assert client.get(path, headers=admin).get_json()["data"]["days"][0]["hidden"] is False
     assert client.put("/api/shared-contacts/activity-calendar/2027-01-01", headers=seller, json={"hidden": False}).status_code == 200
     assert client.get(path, headers=selected).get_json()["data"]["days"][0]["hidden"] is False
+    assert client.post("/api/shared-contacts/activity-calendar/2027-01-01/reset", headers=selected).status_code == 200
+    assert client.get(path, headers=seller).get_json()["data"]["days"] == [{"date": "2027-01-03", "count": 1, "hidden": False}]
+    assert client.get("/api/shared-contacts/activity-summary?month=2027-01", headers=seller).get_json()["data"]["total"] == 1
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=vendedor", headers=admin).get_json()["data"]["exact"]
+    assert client.get(path, headers=admin).get_json()["data"]["days"][0]["count"] == 1
     assert client.get(path, headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
     assert client.get("/api/shared-contacts/activity-calendar?month=2027-13", headers=admin).status_code == 422

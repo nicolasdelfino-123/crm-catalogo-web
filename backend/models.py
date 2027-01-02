@@ -71,6 +71,8 @@ class SharedContactCounterReset(db.Model):
 class HiddenContactActivityDay(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
     day = db.Column(db.Date, primary_key=True)
+    reset_at = db.Column(db.DateTime, nullable=True)
+    hidden = db.Column(db.Boolean, nullable=False, default=False)
 
 
 class LeadFollowup(db.Model):
@@ -82,6 +84,8 @@ class LeadFollowup(db.Model):
     status = db.Column(db.String(30), nullable=False)
     comment = db.Column(db.Text, nullable=False)
     contact_date = db.Column(db.Date, nullable=False)
+    recontacted = db.Column(db.Boolean, nullable=False, default=False)
+    updated_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
     followup_date = db.Column(db.Date)
     created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
 

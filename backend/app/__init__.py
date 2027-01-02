@@ -209,6 +209,12 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         inspector = inspect(db.engine)
+        if "reset_at" not in {column["name"] for column in inspector.get_columns("hidden_contact_activity_day")}:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE hidden_contact_activity_day ADD COLUMN reset_at TIMESTAMP"))
+        if "hidden" not in {column["name"] for column in inspector.get_columns("hidden_contact_activity_day")}:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE hidden_contact_activity_day ADD COLUMN hidden BOOLEAN DEFAULT TRUE NOT NULL"))
         if "contact_date" not in {column["name"] for column in inspector.get_columns("lead_followup")}:
             with db.engine.begin() as connection:
                 connection.execute(text("ALTER TABLE lead_followup ADD COLUMN contact_date DATE"))
@@ -216,6 +222,13 @@ def create_app(test_config=None):
                 for row in rows:
                     local_date = row.created_at.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Argentina/Cordoba")).date()
                     connection.execute(LeadFollowup.__table__.update().where(LeadFollowup.id == row.id).values(contact_date=local_date))
+        if "recontacted" not in {column["name"] for column in inspector.get_columns("lead_followup")}:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE lead_followup ADD COLUMN recontacted BOOLEAN DEFAULT FALSE NOT NULL"))
+        if "updated_at" not in {column["name"] for column in inspector.get_columns("lead_followup")}:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE lead_followup ADD COLUMN updated_at TIMESTAMP"))
+                connection.execute(text("UPDATE lead_followup SET updated_at = created_at"))
         if "position" not in {column["name"] for column in inspector.get_columns("pending_note")}:
             db.session.execute(text("ALTER TABLE pending_note ADD COLUMN position INTEGER DEFAULT 0 NOT NULL"))
             db.session.commit()
