@@ -63,6 +63,11 @@ class SharedContact(db.Model):
     __table_args__ = (UniqueConstraint("platform", "normalized", name="uq_shared_contact_platform_normalized"),)
 
 
+class SharedContactCounterReset(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    reset_at = db.Column(db.DateTime, nullable=False)
+
+
 class Client(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False, index=True)

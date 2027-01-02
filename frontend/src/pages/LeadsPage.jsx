@@ -24,16 +24,26 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const [importError, setImportError] = useState("");
   const [counts, setCounts] = useState(null);
   const [countsError, setCountsError] = useState(false);
+  const [countsDate, setCountsDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+  const [resetBusy, setResetBusy] = useState(false);
 
   const refreshCounts = useCallback(async () => {
-    try { setCounts(await api("/shared-contacts/counts")); setCountsError(false); }
+    try { setCounts(await api(`/shared-contacts/counts${isAdmin && countsDate ? `?date=${countsDate}` : ""}`)); setCountsError(false); }
     catch { setCounts(null); setCountsError(true); }
-  }, [api]);
+  }, [api, isAdmin, countsDate]);
   useEffect(() => {
     const timer = window.setTimeout(refreshCounts, 0);
     window.addEventListener("focus", refreshCounts);
     return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshCounts); };
   }, [refreshCounts]);
+
+  async function resetCounter() {
+    if (resetBusy || !window.confirm("¿Reiniciar tu contador? Los contactos guardados se conservarán.")) return;
+    setResetBusy(true);
+    try { await api("/shared-contacts/counts/reset", { method: "POST" }); await refreshCounts(); }
+    catch { setCountsError(true); }
+    finally { setResetBusy(false); }
+  }
 
   function changeSearch(nextPlatform, nextName) {
     requestVersion.current++;
@@ -102,15 +112,17 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   return <section className="page leads-page">
     <div className="page-intro"><div><h2>Leads compartidos</h2><p>Consultá antes de contactar. Lo que registre una persona del equipo estará disponible para las demás.</p></div></div>
     <section className="leads-card leads-totals" aria-label={isAdmin ? "Contactos registrados por el equipo" : "Tus contactos registrados hoy"}>
-      <div><h3>{isAdmin ? "Contactos registrados por el equipo" : "Tus contactos registrados hoy"}</h3><p>{isAdmin ? "Incluye los contactos importados y los agregados por todos." : "Contactos que agregaste hoy, sin contar importaciones."}</p></div>
+      <div><h3>{isAdmin ? "Contactos registrados por el equipo" : "Tu contador de contactos"}</h3><p>{isAdmin ? "Incluye los contactos importados y los agregados por todos." : "Contactos agregados hoy desde el último reinicio, sin importaciones."}</p></div>
       <div className="leads-total"><span>Instagram</span><strong>{counts ? (isAdmin ? counts.totals : counts.today).instagram.toLocaleString("es-AR") : "—"}</strong></div>
       <div className="leads-total"><span>Facebook</span><strong>{counts ? (isAdmin ? counts.totals : counts.today).facebook.toLocaleString("es-AR") : "—"}</strong></div>
       <button type="button" className="secondary small" onClick={refreshCounts}>Actualizar</button>
+      {!isAdmin && <button type="button" className="secondary small" disabled={resetBusy} onClick={resetCounter}>Reiniciar contador</button>}
       {countsError && <p className="leads-error" role="alert">No se pudo actualizar el contador. Intentá de nuevo.</p>}
     </section>
     {isAdmin && counts?.today_by_user && <section className="leads-card">
-      <h3>Contactos agregados hoy por persona</h3>
-      <p>Cuenta los contactos agregados manualmente hoy; no incluye importaciones.</p>
+      <h3>Contactos agregados por día</h3>
+      <p>Contactos agregados manualmente en la fecha elegida; no incluye importaciones ni se altera si un vendedor reinicia su contador.</p>
+      <label className="leads-date">Fecha <input type="date" value={countsDate} onChange={(event) => setCountsDate(event.target.value)} /></label>
       <div className="leads-daily">{counts.today_by_user.map((person) => <div className="leads-daily-row" key={person.id}>
         <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span>
       </div>)}</div>

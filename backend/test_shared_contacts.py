@@ -2,13 +2,15 @@ import io
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 import pytest
 from flask_bcrypt import generate_password_hash
 from openpyxl import Workbook
 
 from app import create_app
-from models import User, db
+from models import SharedContact, User, db
 
 
 @pytest.fixture()
@@ -92,6 +94,31 @@ def test_import_preview_and_import_skip_markers_and_duplicates(shared_app):
     again = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
     assert again.get_json()["data"]["inserted"] == 0 and again.get_json()["data"]["already_registered"] == 2
     assert client.post("/api/shared-contacts/import/preview", headers=admin, data={"file": (excel(["OTRA", "Persona"]), "wrong.xlsx"), "platform": "facebook"}, content_type="multipart/form-data").status_code == 422
+
+
+def test_seller_reset_preserves_contacts_and_admin_history(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": "usuario1"}).status_code == 201
+    assert client.post("/api/shared-contacts/counts/reset", headers=seller).status_code == 200
+    assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"]["today"]["instagram"] == 0
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=usuario1", headers=admin).get_json()["data"]["exact"]
+    today = datetime.now(ZoneInfo("America/Argentina/Cordoba")).date()
+    admin_data = client.get(f"/api/shared-contacts/counts?date={today}", headers=admin).get_json()["data"]
+    assert admin_data["totals"]["instagram"] == 1
+    assert next(p for p in admin_data["today_by_user"] if p["name"] == "Vendedor")["instagram"] == 1
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": "usuario2"}).status_code == 201
+    assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"]["today"]["instagram"] == 1
+    assert client.get(f"/api/shared-contacts/counts?date={today}", headers=seller).status_code == 403
+    assert client.post("/api/shared-contacts/counts/reset", headers=admin).status_code == 403
+    with shared_app.app_context():
+        contact = db.session.execute(db.select(SharedContact).where(SharedContact.name == "usuario1")).scalar_one()
+        contact.created_at -= timedelta(days=1)
+        db.session.commit()
+    yesterday = today - timedelta(days=1)
+    history = client.get(f"/api/shared-contacts/counts?date={yesterday}", headers=admin).get_json()["data"]
+    assert next(p for p in history["today_by_user"] if p["name"] == "Vendedor")["instagram"] == 1
 
 
 def test_csv_and_bad_files_do_not_change_shared_data(shared_app):

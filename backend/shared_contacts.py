@@ -6,7 +6,7 @@ import re
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
-from datetime import datetime, time, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 
@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from models import SharedContact, User, db
+from models import SharedContact, SharedContactCounterReset, User, db
 
 shared_contacts = Blueprint("shared_contacts", __name__)
 
@@ -54,11 +54,22 @@ def fields(row):
 @shared_contacts.get("/counts")
 def counts():
     local_day = datetime.now(ZoneInfo("America/Argentina/Cordoba")).date()
+    selected_date = request.args.get("date")
+    if selected_date:
+        if not getattr(g, "crm_user_is_admin", False):
+            return fail("No tenés permiso para consultar el historial.", 403)
+        try:
+            local_day = date.fromisoformat(selected_date)
+        except ValueError:
+            return fail("La fecha no es válida.", 422)
     start = datetime.combine(local_day, time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba"))
     start = start.astimezone(timezone.utc).replace(tzinfo=None)
-    end = start + timedelta(days=1)
+    end = datetime.combine(local_day + timedelta(days=1), time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba")).astimezone(timezone.utc).replace(tzinfo=None)
     with db.engine.connect() as connection:
         if not getattr(g, "crm_user_is_admin", False):
+            reset = connection.execute(select(SharedContactCounterReset.reset_at).where(SharedContactCounterReset.user_id == g.crm_user_id)).scalar_one_or_none()
+            if reset and reset > start:
+                start = reset
             rows = connection.execute(select(SharedContact.platform, func.count()).where(
                 SharedContact.created_by == g.crm_user_id, SharedContact.source == "manual",
                 SharedContact.created_at >= start, SharedContact.created_at < end,
@@ -80,6 +91,21 @@ def counts():
             person = people.setdefault(user_id, {"id": user_id, "name": name, "instagram": 0, "facebook": 0})
             person[platform] = count
     return jsonify({"data": {"totals": totals, "today_by_user": list(people.values())}})
+
+
+@shared_contacts.post("/counts/reset")
+def reset_counts():
+    if getattr(g, "crm_user_is_admin", False):
+        return fail("Esta opción es para vendedores.", 403)
+    insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert if db.engine.dialect.name == "sqlite" else None
+    if insert is None:
+        return fail("La base de datos no admite esta operación.", 500)
+    reset_at = datetime.utcnow()
+    statement = insert(SharedContactCounterReset).values(user_id=g.crm_user_id, reset_at=reset_at)
+    statement = statement.on_conflict_do_update(index_elements=["user_id"], set_={"reset_at": reset_at})
+    with db.engine.begin() as connection:
+        connection.execute(statement)
+    return jsonify({"data": {"reset": True}})
 
 
 @shared_contacts.get("/search")
