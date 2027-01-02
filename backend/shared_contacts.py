@@ -5,6 +5,7 @@ import io
 import re
 import unicodedata
 import zipfile
+import xml.etree.ElementTree as ET
 from datetime import datetime
 from urllib.parse import urlparse
 
@@ -98,13 +99,57 @@ def add_contact():
     return jsonify({"data": fields(row)}), 201
 
 
+def ods_rows(raw, requested_sheet):
+    table_ns = "urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+    text_ns = "urn:oasis:names:tc:opendocument:xmlns:text:1.0"
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        entries = archive.infolist()
+        if len(entries) > 1000 or sum(entry.file_size for entry in entries) > 40 * 1024 * 1024 or any(entry.flag_bits & 1 for entry in entries):
+            raise ValueError("El archivo es demasiado grande o está protegido.")
+        content = archive.read("content.xml")
+    if b"<!DOCTYPE" in content.upper() or b"<!ENTITY" in content.upper():
+        raise ValueError("El archivo contiene contenido no admitido.")
+    root = ET.fromstring(content)
+    tables = root.findall(f".//{{{table_ns}}}table")
+    sheets = [table.get(f"{{{table_ns}}}name", "") for table in tables]
+    selected = requested_sheet or (sheets[0] if sheets else "")
+    if selected not in sheets:
+        raise ValueError("La hoja elegida no existe en el archivo.")
+    table = tables[sheets.index(selected)]
+
+    def rows():
+        for row in table.iter(f"{{{table_ns}}}table-row"):
+            values = []
+            for cell in row:
+                if cell.tag not in (f"{{{table_ns}}}table-cell", f"{{{table_ns}}}covered-table-cell"):
+                    continue
+                paragraphs = cell.findall(f".//{{{text_ns}}}p")
+                value = " ".join("".join(p.itertext()) for p in paragraphs)
+                repeated = int(cell.get(f"{{{table_ns}}}number-columns-repeated", "1"))
+                if repeated < 1 or len(values) + repeated > 20000:
+                    if not value:
+                        break
+                    raise ValueError("La hoja tiene demasiadas columnas.")
+                values.extend([value] * repeated)
+            repeated = int(row.get(f"{{{table_ns}}}number-rows-repeated", "1"))
+            if repeated < 1:
+                raise ValueError("La hoja contiene filas inválidas.")
+            if not any(values) and repeated > 1:
+                continue
+            if repeated > 20001:
+                raise ValueError("El archivo supera el límite de 20.000 filas por importación.")
+            for _ in range(repeated):
+                yield values
+    return sheets, selected, iter(rows())
+
+
 def read_import():
     if request.content_length and request.content_length > 9 * 1024 * 1024:
         raise ValueError("El archivo supera el límite de 8 MB.")
     upload = request.files.get("file")
     platform = request.form.get("platform")
     if platform not in ("instagram", "facebook") or not upload or not upload.filename:
-        raise ValueError("Elegí una red y un archivo Excel o CSV.")
+        raise ValueError("Elegí una red y un archivo Excel, ODS o CSV.")
     raw = upload.stream.read(8 * 1024 * 1024 + 1)
     if len(raw) > 8 * 1024 * 1024:
         raise ValueError("El archivo supera el límite de 8 MB.")
@@ -128,6 +173,8 @@ def read_import():
             if selected_sheet not in sheets:
                 raise ValueError("La hoja elegida no existe en el archivo.")
             rows = workbook[selected_sheet].iter_rows(values_only=True)
+        elif filename.endswith(".ods"):
+            sheets, selected_sheet, rows = ods_rows(raw, request.form.get("sheet"))
         elif filename.endswith(".csv"):
             try:
                 content = raw.decode("utf-8-sig")
@@ -139,7 +186,7 @@ def read_import():
                 dialect = csv.excel
             rows = csv.reader(io.StringIO(content), dialect)
         else:
-            raise ValueError("Usá un archivo .xlsx o .csv. Para .xls, guardalo primero como .xlsx.")
+            raise ValueError("Usá un archivo .xlsx, .ods o .csv. Para .xls, guardalo primero como .ods o .xlsx.")
 
         header = next(rows, None)
         if header is None:

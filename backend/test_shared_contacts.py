@@ -1,4 +1,5 @@
 import io
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 
@@ -92,6 +93,33 @@ def test_csv_and_bad_files_do_not_change_shared_data(shared_app):
     assert client.post("/api/shared-contacts/import", headers=admin, data=broken, content_type="multipart/form-data").status_code == 422
     assert client.get("/api/shared-contacts/search?platform=facebook&q=nuevo", headers=admin).get_json()["data"]["exact"] is None
     assert client.get("/api/shared-contacts/search?platform=instagram&q=nuevo", headers=admin).get_json()["data"]["exact"] is not None
+
+
+def test_ods_import_from_seller_is_visible_to_admin(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    xml = '''<?xml version="1.0" encoding="UTF-8"?>
+    <office:document-content xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0"
+      xmlns:table="urn:oasis:names:tc:opendocument:xmlns:table:1.0"
+      xmlns:text="urn:oasis:names:tc:opendocument:xmlns:text:1.0">
+      <office:body><office:spreadsheet><table:table table:name="Contactos">
+        <table:table-row><table:table-cell><text:p>CUENTA</text:p></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell><text:p>María Pérez</text:p></table:table-cell></table:table-row>
+        <table:table-row><table:table-cell><text:p>a</text:p></table:table-cell></table:table-row>
+        <table:table-row table:number-rows-repeated="1048570"><table:table-cell/></table:table-row>
+      </table:table></office:spreadsheet></office:body></office:document-content>'''
+    def form():
+        file = io.BytesIO()
+        with zipfile.ZipFile(file, "w") as archive:
+            archive.writestr("content.xml", xml)
+        file.seek(0)
+        return {"file": (file, "contactos.ods"), "platform": "facebook"}
+    preview = client.post("/api/shared-contacts/import/preview", headers=seller, data=form(), content_type="multipart/form-data")
+    assert preview.status_code == 200 and preview.get_json()["data"]["new_count"] == 1
+    imported = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
+    assert imported.status_code == 200 and imported.get_json()["data"]["inserted"] == 1
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=maria%20perez", headers=admin).get_json()["data"]["exact"]
 
 
 def test_simultaneous_registration_keeps_one_shared_contact(shared_app):
