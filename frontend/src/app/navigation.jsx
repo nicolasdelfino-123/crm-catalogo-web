@@ -4,6 +4,7 @@ import {
   ChartNoAxesCombined,
   LayoutDashboard,
   Mail,
+  UserSearch,
   MessagesSquare,
   ReceiptText,
   Server,
@@ -26,6 +27,7 @@ export const CRM_TABS = [
   { id: "messages", label: "Mensajes", title: "Mensajes enviados", icon: Mail },
   { id: "worked-hours", label: "Horas trabajadas", title: "Horas trabajadas", icon: Timer },
   { id: "prospecting", label: "Prospección", title: "Prospección", icon: Target },
+  { id: "leads", label: "Leads", title: "Leads compartidos", icon: UserSearch },
 ];
 
 export const titleForTab = (tabId) =>

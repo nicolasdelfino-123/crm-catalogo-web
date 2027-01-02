@@ -1,0 +1,25 @@
+.leads-page { max-width: 1100px; }
+.leads-card { margin: 0 0 16px; padding: 22px; border: 1px solid var(--line); border-radius: 9px; background: var(--theme-surface, #fff); }
+.leads-card h3 { margin: 0 0 8px; font-size: 17px; }
+.leads-card p { color: var(--muted); font-size: 13px; line-height: 1.5; }
+.leads-search, .leads-import { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 16px; }
+.leads-search label, .leads-import label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.leads-search label:nth-child(2) { flex: 1; min-width: 220px; }
+.leads-page input, .leads-page select, .leads-page textarea { min-height: 40px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--theme-surface, #fff); color: var(--ink); font: inherit; }
+.leads-page input[type=file] { max-width: 100%; }
+.leads-exclude { flex-basis: 100%; }
+.leads-exclude span { color: var(--muted); font-weight: 400; }
+.leads-exclude textarea { width: min(100%, 500px); resize: vertical; }
+.leads-result, .leads-preview { display: flex; align-items: start; gap: 10px; margin-top: 18px; padding: 16px; border: 1px solid var(--line); border-radius: 7px; }
+.leads-result p, .leads-preview p { margin: 7px 0 12px; }
+.leads-result ul { margin: 8px 0; padding-left: 20px; }
+.leads-result svg { flex-shrink: 0; }
+.leads-available, .leads-success { background: var(--theme-green-bg, #e6f4e9); color: var(--theme-green, #1f7450); }
+.leads-possible { background: var(--theme-amber-bg, #fff4da); color: var(--theme-amber, #815c18); }
+.leads-match, .leads-error { background: var(--theme-red-bg, #fae9e6); color: var(--theme-red, #a64136); }
+.leads-card .leads-error, .leads-card .leads-success { padding: 12px; border-radius: 6px; }
+.leads-preview { display: block; background: var(--theme-surface-soft, #f6f8f6); }
+.leads-preview summary { cursor: pointer; font-size: 13px; font-weight: 600; }
+.leads-preview-names { max-height: 240px; overflow: auto; padding-left: 22px; font-size: 13px; }
+.leads-preview-pages { display: flex; gap: 8px; }
+@media (max-width: 600px) { .leads-card { padding: 16px; } .leads-search label, .leads-import label { flex-basis: 100%; } }

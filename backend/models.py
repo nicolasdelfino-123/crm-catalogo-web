@@ -51,6 +51,18 @@ class User(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
 
 
+class SharedContact(db.Model):
+    """Registro común de contactos ya utilizados por el equipo."""
+    id = db.Column(db.Integer, primary_key=True)
+    platform = db.Column(db.String(20), nullable=False)
+    name = db.Column(db.String(160), nullable=False)
+    normalized = db.Column(db.String(160), nullable=False)
+    created_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    source = db.Column(db.String(20), nullable=False, default="manual")
+    __table_args__ = (UniqueConstraint("platform", "normalized", name="uq_shared_contact_platform_normalized"),)
+
+
 class Client(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False, index=True)

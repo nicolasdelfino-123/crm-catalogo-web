@@ -10,6 +10,7 @@ import {
 import { createSaasPage } from "./pages/SaasPage";
 import "./saas-analysis.css";
 import PendingNotesPage from "./pages/PendingNotesPage";
+import LeadsPage from "./pages/LeadsPage";
 import ThemeToggle from "./components/ThemeToggle";
 import AppShell from "./app/AppShell";
 import TabPages from "./app/TabPages";
@@ -21,6 +22,7 @@ import "./vps.css";
 import "./instagram-links.css";
 import "./worked-hours.css";
 import "./prospecting.css";
+import "./leads.css";
 import { createDashboardPage } from "./pages/DashboardPage";
 import { createClientsPage } from "./pages/ClientsPage";
 import { createAgendaPage } from "./pages/AgendaPage";
@@ -100,6 +102,17 @@ async function downloadApiFile(path, filename) {
   link.click();
   link.remove();
   URL.revokeObjectURL(url);
+}
+async function uploadApiFile(path, formData) {
+  const token = getToken();
+  const response = await fetch(`${API}${path}`, {
+    method: "POST", body: formData,
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(selectedWorkspace ? { "X-CRM-Workspace": selectedWorkspace } : {}) },
+  });
+  const body = await response.json().catch(() => ({}));
+  if (response.status === 401) { clearSession(); window.dispatchEvent(new Event("crm-session-expired")); }
+  if (!response.ok) throw new Error(body.error?.message || "No se pudo procesar el archivo");
+  return body.data;
 }
 const LABEL = {
   active: "Activo",
@@ -419,6 +432,7 @@ export default function App() {
     messages: <Messages />,
     "worked-hours": <WorkedHours />,
     prospecting: <Prospecting />,
+    leads: <LeadsPage api={api} uploadApiFile={uploadApiFile} />,
   };
   return (
     <AppShell activeTab={page} onNavigate={navigate} onLogout={logout} workspaces={workspaces} workspace={workspace} onWorkspaceChange={changeWorkspace}>

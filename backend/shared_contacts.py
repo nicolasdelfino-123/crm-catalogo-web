@@ -1,0 +1,221 @@
+"""Shared, narrowly scoped record of contacts already contacted by the team."""
+import difflib
+import csv
+import io
+import re
+import unicodedata
+import zipfile
+from datetime import datetime
+from urllib.parse import urlparse
+
+from flask import Blueprint, g, jsonify, request
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from models import SharedContact, db
+
+shared_contacts = Blueprint("shared_contacts", __name__)
+
+
+def fail(message, status=400):
+    return jsonify({"error": {"message": message}}), status
+
+
+def normalize_contact(platform, value):
+    if platform not in ("instagram", "facebook") or not isinstance(value, str):
+        raise ValueError("Elegí una red y escribí un nombre válido.")
+    value = " ".join(unicodedata.normalize("NFKC", value).split())
+    if platform == "instagram":
+        if value.lower().startswith(("http://", "https://")):
+            url = urlparse(value)
+            if (url.hostname or "").lower() not in ("instagram.com", "www.instagram.com"):
+                raise ValueError("Ingresá un usuario o enlace válido de Instagram.")
+            value = url.path.strip("/").split("/")[0]
+        value = value.lstrip("@").strip()
+        if not re.fullmatch(r"[A-Za-z0-9._]{2,30}", value):
+            raise ValueError("Ingresá un usuario de Instagram de al menos 2 caracteres, sin espacios.")
+        return value, value.casefold()
+    if len(value) < 2 or len(value) > 160 or any(ord(char) < 32 for char in value):
+        raise ValueError("Ingresá un nombre de Facebook de entre 2 y 160 caracteres.")
+    normalized = "".join(char for char in unicodedata.normalize("NFKD", value.casefold()) if not unicodedata.combining(char))
+    if len(normalized) > 160:
+        raise ValueError("El nombre de Facebook es demasiado largo.")
+    return value, normalized
+
+
+def fields(row):
+    return {"id": row.id, "platform": row.platform, "name": row.name, "created_at": row.created_at.isoformat() if row.created_at else None}
+
+
+@shared_contacts.get("/search")
+def search():
+    try:
+        _, normalized = normalize_contact(request.args.get("platform"), request.args.get("q"))
+    except ValueError as exc:
+        return fail(str(exc), 422)
+    platform = request.args.get("platform")
+    statement = select(SharedContact.id, SharedContact.platform, SharedContact.name,
+                       SharedContact.normalized, SharedContact.created_at).where(SharedContact.platform == platform)
+    # The shared list lives in the primary database, never in a seller workspace.
+    with db.engine.connect() as connection:
+        rows = connection.execute(statement).all()
+    exact = next((row for row in rows if row.normalized == normalized), None)
+    similar = []
+    if len(normalized) >= 3:
+        for row in rows:
+            if row.normalized == normalized:
+                continue
+            score = difflib.SequenceMatcher(None, normalized, row.normalized).ratio()
+            if score >= 0.8:
+                similar.append((score, row))
+    similar.sort(key=lambda item: (-item[0], item[1].name.casefold()))
+    return jsonify({"data": {"exact": fields(exact) if exact else None,
+                              "similar": [fields(row) for _, row in similar[:10]]}})
+
+
+@shared_contacts.post("")
+def add_contact():
+    if not getattr(g, "crm_user_id", None):
+        return fail("Sesión inválida.", 401)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return fail("Ingresá un contacto válido.", 422)
+    platform = data.get("platform")
+    try:
+        name, normalized = normalize_contact(platform, data.get("name"))
+    except ValueError as exc:
+        return fail(str(exc), 422)
+    try:
+        with db.engine.begin() as connection:
+            row = connection.execute(SharedContact.__table__.insert().values(
+                platform=platform, name=name, normalized=normalized, created_by=g.crm_user_id,
+                created_at=datetime.utcnow(), source="manual",
+            ).returning(SharedContact.id, SharedContact.platform, SharedContact.name, SharedContact.created_at)).first()
+    except IntegrityError:
+        return fail("Este contacto ya fue registrado por alguien del equipo.", 409)
+    return jsonify({"data": fields(row)}), 201
+
+
+def read_import():
+    if request.content_length and request.content_length > 9 * 1024 * 1024:
+        raise ValueError("El archivo supera el límite de 8 MB.")
+    upload = request.files.get("file")
+    platform = request.form.get("platform")
+    if platform not in ("instagram", "facebook") or not upload or not upload.filename:
+        raise ValueError("Elegí una red y un archivo Excel o CSV.")
+    raw = upload.stream.read(8 * 1024 * 1024 + 1)
+    if len(raw) > 8 * 1024 * 1024:
+        raise ValueError("El archivo supera el límite de 8 MB.")
+    filename = upload.filename.lower()
+    sheets = []
+    selected_sheet = ""
+    workbook = None
+    try:
+        if filename.endswith(".xlsx"):
+            try:
+                from openpyxl import load_workbook
+            except ImportError:
+                raise ValueError("Falta instalar el lector de Excel en el servidor.") from None
+            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                entries = archive.infolist()
+                if len(entries) > 1000 or sum(entry.file_size for entry in entries) > 40 * 1024 * 1024 or any(entry.flag_bits & 1 for entry in entries):
+                    raise ValueError("El Excel es demasiado grande o está protegido.")
+            workbook = load_workbook(io.BytesIO(raw), read_only=True, data_only=True, keep_links=False)
+            sheets = workbook.sheetnames
+            selected_sheet = request.form.get("sheet") or (sheets[0] if sheets else "")
+            if selected_sheet not in sheets:
+                raise ValueError("La hoja elegida no existe en el archivo.")
+            rows = workbook[selected_sheet].iter_rows(values_only=True)
+        elif filename.endswith(".csv"):
+            try:
+                content = raw.decode("utf-8-sig")
+            except UnicodeDecodeError:
+                raise ValueError("Guardá el CSV con codificación UTF-8.") from None
+            try:
+                dialect = csv.Sniffer().sniff(content[:4096], delimiters=",;\t")
+            except csv.Error:
+                dialect = csv.excel
+            rows = csv.reader(io.StringIO(content), dialect)
+        else:
+            raise ValueError("Usá un archivo .xlsx o .csv. Para .xls, guardalo primero como .xlsx.")
+
+        header = next(rows, None)
+        if header is None:
+            raise ValueError("El archivo está vacío.")
+        columns = [index for index, cell in enumerate(header) if str(cell or "").strip().casefold() == "cuenta"]
+        if len(columns) != 1:
+            raise ValueError("La primera fila debe tener una sola columna llamada CUENTA.")
+        column = columns[0]
+        excluded = {" ".join(line.split()).casefold() for line in request.form.get("exclude", "").splitlines() if line.strip()}
+        if len(excluded) > 200:
+            raise ValueError("Ingresá hasta 200 marcadores para ignorar.")
+        contacts, seen = [], set()
+        skipped, invalid, duplicates = 0, [], 0
+        for number, row in enumerate(rows, 2):
+            if number > 20001:
+                raise ValueError("El archivo supera el límite de 20.000 filas por importación.")
+            value = str(row[column]).strip() if column < len(row) and row[column] is not None else ""
+            if len(value) <= 1 or " ".join(value.split()).casefold() in excluded:
+                skipped += 1
+                continue
+            try:
+                name, normalized = normalize_contact(platform, value)
+            except ValueError:
+                invalid.append({"row": number, "value": value[:160]})
+                continue
+            if normalized in seen:
+                duplicates += 1
+                continue
+            seen.add(normalized)
+            contacts.append({"name": name, "normalized": normalized})
+        return platform, contacts, {"sheets": sheets, "sheet": selected_sheet, "skipped": skipped,
+                                     "invalid": invalid[:20], "invalid_count": len(invalid), "file_duplicates": duplicates}
+    except ValueError:
+        raise
+    except Exception:
+        raise ValueError("No se pudo leer el archivo. Revisá que no esté dañado.") from None
+    finally:
+        if workbook is not None:
+            workbook.close()
+
+
+@shared_contacts.post("/import/preview")
+def import_preview():
+    try:
+        platform, contacts, report = read_import()
+    except ValueError as exc:
+        return fail(str(exc), 422)
+    with db.engine.connect() as connection:
+        existing = set(connection.execute(select(SharedContact.normalized).where(SharedContact.platform == platform)).scalars())
+    new = [contact for contact in contacts if contact["normalized"] not in existing]
+    short = [item["name"] for item in new if len(item["name"]) <= 3]
+    report.update({"total_valid": len(contacts), "already_registered": len(contacts) - len(new),
+                   "new_count": len(new), "examples": [item["name"] for item in new[:20]],
+                   "names": [item["name"] for item in new],
+                   "short_count": len(short), "short_examples": short[:20]})
+    return jsonify({"data": report})
+
+
+@shared_contacts.post("/import")
+def import_contacts():
+    if not getattr(g, "crm_user_id", None):
+        return fail("Sesión inválida.", 401)
+    try:
+        platform, contacts, report = read_import()
+    except ValueError as exc:
+        return fail(str(exc), 422)
+    insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert if db.engine.dialect.name == "sqlite" else None
+    if insert is None:
+        return fail("La base de datos no admite este tipo de importación.", 500)
+    inserted = 0
+    with db.engine.begin() as connection:
+        for offset in range(0, len(contacts), 300):
+            batch = [{"platform": platform, **item, "created_by": g.crm_user_id,
+                      "created_at": datetime.utcnow(), "source": "import"} for item in contacts[offset:offset + 300]]
+            statement = insert(SharedContact).values(batch).on_conflict_do_nothing(index_elements=["platform", "normalized"])
+            inserted += connection.execute(statement).rowcount
+    return jsonify({"data": {"inserted": inserted, "already_registered": len(contacts) - inserted,
+                              "skipped": report["skipped"], "invalid_count": report["invalid_count"],
+                              "file_duplicates": report["file_duplicates"]}})

@@ -1,0 +1,111 @@
+import io
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+
+import pytest
+from flask_bcrypt import generate_password_hash
+from openpyxl import Workbook
+
+from app import create_app
+from models import User, db
+
+
+@pytest.fixture()
+def shared_app(tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'admin.db'}",
+        "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters",
+        "CRM_SELLER_DATABASES": {"seller@example.com": f"sqlite:///{tmp_path / 'seller.db'}"},
+    })
+    with app.app_context():
+        db.session.add(User(email="admin@example.com", name="Admin", is_admin=True,
+                            password=generate_password_hash("adminpass").decode()))
+        db.session.commit()
+    result = app.test_cli_runner().invoke(args=["create-seller"], input="seller@example.com\nVendedor\npassword123\npassword123\n")
+    assert result.exit_code == 0, result.output
+    return app
+
+
+def auth(client, email, password):
+    response = client.post("/auth/login-persistent", json={"email": email, "password": password})
+    assert response.status_code == 200
+    return {"Authorization": "Bearer " + response.get_json()["access_token"]}
+
+
+def excel(values):
+    workbook = Workbook()
+    workbook.active.title = "Contactos"
+    for value in values:
+        workbook.active.append([value])
+    output = io.BytesIO()
+    workbook.save(output)
+    output.seek(0)
+    return output
+
+
+def test_shared_contact_search_is_shared_and_duplicates_are_blocked(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=usuario").status_code == 401
+    created = client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": " @Usuario "})
+    assert created.status_code == 201
+    found = client.get("/api/shared-contacts/search?platform=instagram&q=USUARIO", headers=admin).get_json()["data"]
+    assert found["exact"]["name"] == "Usuario"
+    assert client.post("/api/shared-contacts", headers=admin, json={"platform": "instagram", "name": "https://www.instagram.com/usuario/"}).status_code == 409
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=usuario2", headers=admin).get_json()["data"]["similar"]
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=usuario", headers=admin).get_json()["data"]["exact"] is None
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "facebook", "name": "a"}).status_code == 422
+    assert client.post("/api/shared-contacts", headers=admin, json={"platform": "facebook", "name": "  María   Pérez  "}).status_code == 201
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=maria%20perez", headers=seller).get_json()["data"]["exact"]
+
+
+def test_import_preview_and_import_skip_markers_and_duplicates(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    values = ["CUENTA", " a ", "relleno", " Ana   Pérez ", "ana perez", "Pedro Gómez", None]
+    def form():
+        return {"file": (excel(values), "facebook.xlsx"), "platform": "facebook", "exclude": "relleno"}
+    preview = client.post("/api/shared-contacts/import/preview", headers=admin, data=form(), content_type="multipart/form-data")
+    assert preview.status_code == 200
+    report = preview.get_json()["data"]
+    assert report["new_count"] == 2 and report["file_duplicates"] == 1
+    assert report["skipped"] >= 2
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=Ana%20Perez", headers=seller).get_json()["data"]["exact"] is None
+    imported = client.post("/api/shared-contacts/import", headers=admin, data=form(), content_type="multipart/form-data")
+    assert imported.status_code == 200 and imported.get_json()["data"]["inserted"] == 2
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=Ana%20Perez", headers=seller).get_json()["data"]["exact"]
+    again = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
+    assert again.get_json()["data"]["inserted"] == 0 and again.get_json()["data"]["already_registered"] == 2
+    assert client.post("/api/shared-contacts/import/preview", headers=admin, data={"file": (excel(["OTRA", "Persona"]), "wrong.xlsx"), "platform": "facebook"}, content_type="multipart/form-data").status_code == 422
+
+
+def test_csv_and_bad_files_do_not_change_shared_data(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    upload = {"file": (io.BytesIO("CUENTA\n @nuevo\n a\n @otro\n".encode()), "instagram.csv"), "platform": "instagram"}
+    response = client.post("/api/shared-contacts/import", headers=admin, data=upload, content_type="multipart/form-data")
+    assert response.status_code == 200 and response.get_json()["data"]["inserted"] == 2
+    broken = {"file": (io.BytesIO(b"not an excel file"), "contactos.xlsx"), "platform": "facebook"}
+    assert client.post("/api/shared-contacts/import", headers=admin, data=broken, content_type="multipart/form-data").status_code == 422
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=nuevo", headers=admin).get_json()["data"]["exact"] is None
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=nuevo", headers=admin).get_json()["data"]["exact"] is not None
+
+
+def test_simultaneous_registration_keeps_one_shared_contact(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    barrier = Barrier(2)
+
+    def register(headers):
+        with shared_app.test_client() as request_client:
+            barrier.wait(timeout=5)
+            return request_client.post("/api/shared-contacts", headers=headers,
+                                       json={"platform": "instagram", "name": "MismoUsuario"}).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(register, (admin, seller)))
+    assert sorted(results) == [201, 409]

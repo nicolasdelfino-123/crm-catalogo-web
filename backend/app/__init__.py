@@ -14,6 +14,7 @@ from sqlalchemy.engine import make_url
 from models import User, db
 from auth import auth, users
 from routes import api
+from shared_contacts import shared_contacts
 
 bcrypt = Bcrypt()
 jwt = JWTManager()
@@ -57,6 +58,7 @@ def create_app(test_config=None):
     app.register_blueprint(api, url_prefix="/api")
     app.register_blueprint(auth, url_prefix="/auth")
     app.register_blueprint(users, url_prefix="/user")
+    app.register_blueprint(shared_contacts, url_prefix="/api/shared-contacts")
 
     # The existing database remains the administrator's workspace and the
     # authentication database. Each seller uses a separate, explicitly
@@ -114,6 +116,7 @@ def create_app(test_config=None):
                 return jsonify({"error": "Usuario inactivo o inexistente"}), 401
             g.crm_user_is_admin = bool(user.is_admin)
             g.crm_user_email = user.email.strip().lower()
+            g.crm_user_id = user.id
             requested = request.headers.get("X-CRM-Workspace")
             if requested:
                 if not user.is_admin:
@@ -186,7 +189,8 @@ def create_app(test_config=None):
             raise click.ClickException("Configurá primero una base separada para este email en CRM_SELLER_DATABASES.")
         if inspect(engine).get_table_names():
             raise click.ClickException("La base del vendedor no está vacía; no se modificó.")
-        db.metadata.create_all(bind=engine)
+        # Shared contacts live only in the primary database, not in seller workspaces.
+        db.metadata.create_all(bind=engine, tables=[table for table in db.metadata.sorted_tables if table.name != "shared_contact"])
         # Copy only the reusable action templates, never customer data.
         from models import ActionTemplate
         templates = ActionTemplate.query.all()

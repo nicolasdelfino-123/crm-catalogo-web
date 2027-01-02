@@ -1,0 +1,133 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Search, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
+
+const networkLabel = { instagram: "Instagram", facebook: "Facebook" };
+
+export default function LeadsPage({ api, uploadApiFile }) {
+  const [platform, setPlatform] = useState("instagram");
+  const [name, setName] = useState("");
+  const [result, setResult] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
+  const requestVersion = useRef(0);
+  const [file, setFile] = useState(null);
+  const [importPlatform, setImportPlatform] = useState("instagram");
+  const [sheet, setSheet] = useState("");
+  const [sheets, setSheets] = useState([]);
+  const [exclude, setExclude] = useState("");
+  const [preview, setPreview] = useState(null);
+  const [previewPage, setPreviewPage] = useState(0);
+  const [importResult, setImportResult] = useState(null);
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+
+  function changeSearch(nextPlatform, nextName) {
+    requestVersion.current++;
+    setPlatform(nextPlatform); setName(nextName); setResult(null); setError(""); setMessage(""); setChecking(false);
+  }
+  const lookup = useCallback(async (network, value, version) => {
+    if (version !== requestVersion.current) return;
+    setChecking(true); setError(""); setResult(null);
+    try {
+      const params = new URLSearchParams({ platform: network, q: value });
+      const data = await api(`/shared-contacts/search?${params}`);
+      if (version === requestVersion.current) setResult(data);
+    } catch (err) { if (version === requestVersion.current) setError(err.message); }
+    finally { if (version === requestVersion.current) setChecking(false); }
+  }, [api]);
+  useEffect(() => {
+    if (name.trim().length < 2) return undefined;
+    const versionRef = requestVersion;
+    const version = ++versionRef.current;
+    const timer = window.setTimeout(() => lookup(platform, name, version), 400);
+    return () => { window.clearTimeout(timer); if (versionRef.current === version) versionRef.current++; };
+  }, [platform, name, lookup]);
+  function search(event) {
+    event.preventDefault();
+    setMessage("");
+    lookup(platform, name, ++requestVersion.current);
+  }
+  async function add() {
+    if (!result || result.exact || busy) return;
+    if (result.similar.length && !window.confirm("Hay contactos parecidos. ¿Revisaste que sea una persona o cuenta diferente?")) return;
+    setBusy(true); setError(""); setMessage("");
+    try {
+      await api("/shared-contacts", { method: "POST", body: JSON.stringify({ platform, name }) });
+      setResult(null); setName(""); setMessage("Contacto registrado para todo el equipo.");
+    } catch (err) { setResult(null); setError(`${err.message} Volvé a buscar para comprobar el estado.`); }
+    finally { setBusy(false); }
+  }
+  function formData() {
+    const form = new FormData();
+    form.append("file", file); form.append("platform", importPlatform);
+    form.append("sheet", sheet); form.append("exclude", exclude);
+    return form;
+  }
+  async function previewImport(event) {
+    event.preventDefault();
+    if (!file || importBusy) return;
+    setImportBusy(true); setImportError(""); setImportResult(null); setPreview(null);
+    try {
+      const data = await uploadApiFile("/shared-contacts/import/preview", formData());
+      setPreview(data); setPreviewPage(0); setSheets(data.sheets || []); setSheet(data.sheet || "");
+    } catch (err) { setImportError(err.message); }
+    finally { setImportBusy(false); }
+  }
+  async function importContacts() {
+    if (!preview || !file || importBusy) return;
+    if (!window.confirm(`Se agregarán hasta ${preview.new_count} contactos como ya contactados para todo el equipo. ¿Continuar?`)) return;
+    setImportBusy(true); setImportError("");
+    try {
+      const data = await uploadApiFile("/shared-contacts/import", formData());
+      setImportResult(data); setPreview(null);
+    } catch (err) { setImportError(err.message); }
+    finally { setImportBusy(false); }
+  }
+  return <section className="page leads-page">
+    <div className="page-intro"><div><h2>Leads compartidos</h2><p>Consultá antes de contactar. Lo que registre una persona del equipo estará disponible para las demás.</p></div></div>
+    <section className="leads-card">
+      <h3>Buscar un contacto</h3>
+      <form className="leads-search" onSubmit={search}>
+        <label>Red<select value={platform} disabled={busy} onChange={(event) => changeSearch(event.target.value, name)}><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
+        <label>{platform === "instagram" ? "Usuario o enlace de Instagram" : "Nombre y apellido de Facebook"}<input value={name} maxLength={300} disabled={busy} placeholder={platform === "instagram" ? "@usuario" : "Nombre y apellido"} onChange={(event) => changeSearch(platform, event.target.value)} required /></label>
+        <button className="primary" disabled={busy || checking || !name.trim()}><Search size={16} />Buscar</button>
+      </form>
+      {checking && <p role="status">Buscando en la lista compartida…</p>}
+      {error && <p className="leads-error" role="alert">{error}</p>}
+      {message && <p className="leads-success" role="status">{message}</p>}
+      {result && (result.exact ? <div className="leads-result leads-match"><AlertTriangle size={18} /><div><strong>Este contacto ya fue registrado</strong><p>{result.exact.name} · {networkLabel[result.exact.platform]}</p></div></div> : <div className={`leads-result ${result.similar.length ? "leads-possible" : "leads-available"}`}>
+        {result.similar.length ? <AlertTriangle size={18} /> : <CheckCircle2 size={18} />}
+        <div><strong>{result.similar.length ? "Hay contactos parecidos: revisalos antes de continuar" : "No encontramos coincidencias: podés contactarlo"}</strong>
+          {result.similar.length > 0 && <ul>{result.similar.map((item) => <li key={item.id}>{item.name}</li>)}</ul>}
+          <p>Al agregarlo quedará marcado como contactado para todo el equipo.</p>
+          <button type="button" className="primary" disabled={busy} onClick={add}>Agregar como contactado</button>
+        </div>
+      </div>)}
+    </section>
+    <section className="leads-card">
+      <h3>Importar contactos ya contactados</h3>
+      <p>Subí cada archivo por separado y elegí su red. La primera fila debe tener una columna llamada <strong>CUENTA</strong>. Se ignoran las filas vacías y de un solo carácter. Hasta 20.000 filas y 8 MB por archivo; si necesitás más, dividilo en partes.</p>
+      <form className="leads-import" onSubmit={previewImport}>
+        <label>Red del archivo<select value={importPlatform} disabled={importBusy} onChange={(event) => { setImportPlatform(event.target.value); setPreview(null); setImportResult(null); }}><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
+        <label>Archivo Excel (.xlsx) o CSV<input type="file" accept=".xlsx,.csv" disabled={importBusy} onChange={(event) => { setFile(event.target.files?.[0] || null); setPreview(null); setImportResult(null); setSheet(""); setSheets([]); }} required /></label>
+        {sheets.length > 1 && <label>Hoja<select value={sheet} disabled={importBusy} onChange={(event) => { setSheet(event.target.value); setPreview(null); }}>{sheets.map((item) => <option key={item} value={item}>{item}</option>)}</select></label>}
+        {file?.name.toLowerCase().endsWith(".xlsx") && sheets.length === 0 && <label>Nombre de hoja (opcional)<input value={sheet} disabled={importBusy} placeholder="Primera hoja" onChange={(event) => { setSheet(event.target.value); setPreview(null); }} /></label>}
+        <label className="leads-exclude">Otros marcadores para ignorar, uno por línea <span>(opcional)</span><textarea rows={2} value={exclude} disabled={importBusy} placeholder="Ej.: relleno" onChange={(event) => { setExclude(event.target.value); setPreview(null); }} /></label>
+        <button className="secondary" disabled={!file || importBusy}><Upload size={16} />{importBusy ? "Procesando…" : "Ver vista previa"}</button>
+      </form>
+      {importError && <p className="leads-error" role="alert">{importError}</p>}
+      {preview && <div className="leads-preview"><strong>Vista previa · {networkLabel[importPlatform]}{preview.sheet ? ` · ${preview.sheet}` : ""}</strong>
+        <p>{preview.new_count} nuevos · {preview.already_registered} ya registrados · {preview.file_duplicates} repetidos en el archivo · {preview.skipped} filas vacías, de un carácter o excluidas · {preview.invalid_count} inválidas</p>
+        {preview.examples.length > 0 && <p>Ejemplos nuevos: {preview.examples.join(", ")}</p>}
+        {preview.names.length > 0 && <details><summary>Revisar todos los contactos nuevos</summary><p>{previewPage * 100 + 1}–{Math.min((previewPage + 1) * 100, preview.names.length)} de {preview.names.length}</p><ul className="leads-preview-names">{preview.names.slice(previewPage * 100, (previewPage + 1) * 100).map((value, index) => <li key={`${previewPage}-${index}`}>{value}</li>)}</ul><div className="leads-preview-pages"><button type="button" className="secondary small" disabled={previewPage === 0} onClick={() => setPreviewPage((page) => page - 1)}>Anterior</button><button type="button" className="secondary small" disabled={(previewPage + 1) * 100 >= preview.names.length} onClick={() => setPreviewPage((page) => page + 1)}>Siguiente</button></div></details>}
+        {preview.short_count > 0 && <p>Revisá estos nombres cortos ({preview.short_count} en total): {preview.short_examples.join(", ")}. Si alguno es un marcador, agregalo arriba y volvé a generar la vista previa.</p>}
+        {preview.invalid_count > 0 && <p>Filas inválidas (se omitirán): {preview.invalid.map((item) => `${item.row}: ${item.value}`).join(" · ")}</p>}
+        <p>Los nombres parecidos se guardan por separado; revisá los marcadores antes de importar.</p>
+        <button type="button" className="primary" disabled={importBusy || !preview.new_count} onClick={importContacts}>Importar como contactados</button>
+      </div>}
+      {importResult && <p className="leads-success" role="status">Se importaron {importResult.inserted} contactos. Ya registrados: {importResult.already_registered}. Filas omitidas: {importResult.skipped + importResult.invalid_count + importResult.file_duplicates}.</p>}
+    </section>
+  </section>;
+}
