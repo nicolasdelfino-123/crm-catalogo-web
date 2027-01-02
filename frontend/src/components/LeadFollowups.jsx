@@ -4,12 +4,22 @@ const statuses = { interesado: "Interesado", demo: "Vio la demo", mas_tarde: "Co
 const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const empty = () => ({ name: "", platform: "instagram", status: "interesado", comment: "", contact_date: today(), followup_date: "" });
 const day = (value) => value ? new Date(`${value}T12:00:00`).toLocaleDateString("es-AR") : "Sin fecha";
+const weekBounds = (value) => {
+  if (!/^\d{4}-W\d{2}$/.test(value)) return null;
+  const [year, week] = value.split("-W").map(Number);
+  const jan4 = new Date(Date.UTC(year, 0, 4));
+  const monday = new Date(jan4);
+  monday.setUTCDate(jan4.getUTCDate() - (jan4.getUTCDay() + 6) % 7 + (week - 1) * 7);
+  const sunday = new Date(monday);
+  sunday.setUTCDate(monday.getUTCDate() + 6);
+  return [monday.toISOString().slice(0, 10), sunday.toISOString().slice(0, 10)];
+};
 
 export default function LeadFollowups({ api }) {
   const [items, setItems] = useState([]);
   const [form, setForm] = useState(empty);
   const [editing, setEditing] = useState(null);
-  const [filter, setFilter] = useState({ q: "", platform: "", status: "", created: "", contact: "", next: "" });
+  const [filter, setFilter] = useState({ q: "", platform: "", status: "", created: "", contact: "", week: "", month: "", next: "" });
   const [expanded, setExpanded] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -37,7 +47,8 @@ export default function LeadFollowups({ api }) {
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
-  const visible = items.filter((item) => item.name.toLocaleLowerCase().includes(filter.q.toLocaleLowerCase()) && (!filter.platform || item.platform === filter.platform) && (!filter.status || item.status === filter.status) && (!filter.created || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(item.created_at)) === filter.created) && (!filter.contact || item.contact_date === filter.contact) && (!filter.next || item.followup_date === filter.next)).sort((a, b) => (a.followup_date || "9999").localeCompare(b.followup_date || "9999") || b.created_at.localeCompare(a.created_at));
+  const week = weekBounds(filter.week);
+  const visible = items.filter((item) => item.name.toLocaleLowerCase().includes(filter.q.toLocaleLowerCase()) && (!filter.platform || item.platform === filter.platform) && (!filter.status || item.status === filter.status) && (!filter.created || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(item.created_at)) === filter.created) && (!filter.contact || item.contact_date === filter.contact) && (!week || (item.contact_date >= week[0] && item.contact_date <= week[1])) && (!filter.month || item.contact_date.startsWith(filter.month)) && (!filter.next || item.followup_date === filter.next)).sort((a, b) => (a.followup_date || "9999").localeCompare(b.followup_date || "9999") || b.created_at.localeCompare(a.created_at));
   return <section className="leads-card lead-followups">
     <h3>Seguimiento de contactos</h3><p>Guardá interesados y notas en el espacio seleccionado. Al crear un seguimiento, el contacto también queda registrado para el equipo.</p>
     <form className="lead-followup-form" onSubmit={save}>
@@ -56,7 +67,9 @@ export default function LeadFollowups({ api }) {
       <label>Red<select value={filter.platform} onChange={(e) => setFilter({ ...filter, platform: e.target.value })}><option value="">Todas</option><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
       <label>Estado<select value={filter.status} onChange={(e) => setFilter({ ...filter, status: e.target.value })}><option value="">Todos</option>{Object.entries(statuses).map(([key, label]) => <option key={key} value={key}>{label}</option>)}</select></label>
       <label>Fecha de carga<input type="date" value={filter.created} onChange={(e) => setFilter({ ...filter, created: e.target.value })} /></label>
-      <label>Fecha de contacto<input type="date" value={filter.contact} onChange={(e) => setFilter({ ...filter, contact: e.target.value })} /></label>
+      <label>Fecha de contacto<input type="date" value={filter.contact} onChange={(e) => setFilter({ ...filter, contact: e.target.value, week: "", month: "" })} /></label>
+      <label>Semana de contacto<input type="week" value={filter.week} onChange={(e) => setFilter({ ...filter, week: e.target.value, month: "", contact: "" })} /></label>
+      <label>Mes de contacto<input type="month" value={filter.month} onChange={(e) => setFilter({ ...filter, month: e.target.value, week: "", contact: "" })} /></label>
       <label>Próximo contacto<input type="date" value={filter.next} onChange={(e) => setFilter({ ...filter, next: e.target.value })} /></label>
     </div>
     <button type="button" className="secondary small" aria-expanded={expanded} aria-controls="lead-followup-results" onClick={() => setExpanded((current) => !current)}>{expanded ? "Compactar lista" : "Descompactar lista"} ({visible.length})</button>
