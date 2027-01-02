@@ -44,5 +44,9 @@
 .lead-calendar-grid strong { color: var(--muted); font-size: 12px; padding: 6px 0; }
 .lead-calendar-grid .lead-calendar-day, .lead-calendar-grid .lead-calendar-active { border: 1px solid var(--line); border-radius: 6px; padding: 10px 2px; font-size: 13px; }
 .lead-calendar-grid .lead-calendar-active { background: var(--theme-green-bg, #e6f4e9); color: var(--theme-green, #1f7450); border-color: var(--theme-green, #1f7450); font-weight: 700; }
+.lead-calendar-grid button { display: grid; justify-items: center; gap: 2px; cursor: pointer; font: inherit; }
+.lead-calendar-grid button small { font-size: 11px; }
+.lead-calendar-grid button[aria-pressed="true"] { outline: 2px solid var(--theme-green, #1f7450); outline-offset: 2px; }
+.lead-calendar-selection { margin-top: 12px; }
 .leads-collapsible > summary { cursor: pointer; }
 .leads-collapsible > summary h3 { display: inline; margin-left: 8px; }

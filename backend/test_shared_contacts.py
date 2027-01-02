@@ -262,14 +262,22 @@ def test_activity_calendar_shows_only_selected_users_manual_contacts(shared_app)
     selected = {**admin, "X-CRM-Workspace": str(seller_id)}
     for headers, name in ((seller, "vendedor"), (seller, "otro"), (admin, "propio")):
         assert client.post("/api/shared-contacts", headers=headers, json={"platform": "instagram", "name": name}).status_code == 201
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "facebook", "name": "Contacto Facebook"}).status_code == 201
     with shared_app.app_context():
         SharedContact.query.filter_by(name="vendedor").one().created_at = datetime(2027, 1, 2, 2, 59)
         SharedContact.query.filter_by(name="otro").one().created_at = datetime(2027, 1, 3, 3)
         SharedContact.query.filter_by(name="propio").one().created_at = datetime(2027, 1, 4, 3)
+        SharedContact.query.filter_by(name="Contacto Facebook").one().created_at = datetime(2027, 1, 2, 1)
         db.session.commit()
     path = "/api/shared-contacts/activity-calendar?month=2027-01"
-    assert client.get(path, headers=seller).get_json()["data"]["days"] == ["2027-01-01", "2027-01-03"]
-    assert client.get(path, headers=selected).get_json()["data"]["days"] == ["2027-01-01", "2027-01-03"]
-    assert client.get(path, headers=admin).get_json()["data"]["days"] == ["2027-01-04"]
+    expected = [{"date": "2027-01-01", "count": 2, "hidden": False}, {"date": "2027-01-03", "count": 1, "hidden": False}]
+    assert client.get(path, headers=seller).get_json()["data"]["days"] == expected
+    assert client.get(path, headers=selected).get_json()["data"]["days"] == expected
+    assert client.get(path, headers=admin).get_json()["data"]["days"] == [{"date": "2027-01-04", "count": 1, "hidden": False}]
+    assert client.put("/api/shared-contacts/activity-calendar/2027-01-01", headers=selected, json={"hidden": True}).status_code == 200
+    assert client.get(path, headers=seller).get_json()["data"]["days"][0] == {"date": "2027-01-01", "count": 2, "hidden": True}
+    assert client.get(path, headers=admin).get_json()["data"]["days"][0]["hidden"] is False
+    assert client.put("/api/shared-contacts/activity-calendar/2027-01-01", headers=seller, json={"hidden": False}).status_code == 200
+    assert client.get(path, headers=selected).get_json()["data"]["days"][0]["hidden"] is False
     assert client.get(path, headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
     assert client.get("/api/shared-contacts/activity-calendar?month=2027-13", headers=admin).status_code == 422

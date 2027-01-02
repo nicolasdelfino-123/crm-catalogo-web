@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from models import LeadFollowup, SharedContact, SharedContactCounterReset, User, db
+from models import HiddenContactActivityDay, LeadFollowup, SharedContact, SharedContactCounterReset, User, db
 
 shared_contacts = Blueprint("shared_contacts", __name__)
 
@@ -128,8 +128,35 @@ def activity_calendar():
         SharedContact.source == "manual", SharedContact.created_at >= start, SharedContact.created_at < end)
     with db.engine.connect() as connection:
         timestamps = connection.execute(statement).scalars().all()
-    days = sorted({value.replace(tzinfo=timezone.utc).astimezone(zone).date().isoformat() for value in timestamps})
-    return jsonify({"data": {"days": days}})
+        hidden = set(connection.execute(select(HiddenContactActivityDay.day).where(
+            HiddenContactActivityDay.user_id == g.crm_workspace_owner_id,
+            HiddenContactActivityDay.day >= first, HiddenContactActivityDay.day <= last)).scalars())
+    counts = {}
+    for value in timestamps:
+        day = value.replace(tzinfo=timezone.utc).astimezone(zone).date()
+        counts[day] = counts.get(day, 0) + 1
+    return jsonify({"data": {"days": [{"date": day.isoformat(), "count": count, "hidden": day in hidden} for day, count in sorted(counts.items())]}})
+
+
+@shared_contacts.put("/activity-calendar/<day>")
+def set_activity_day(day):
+    try:
+        selected = date.fromisoformat(day)
+        if selected.isoformat() != day:
+            raise ValueError()
+    except ValueError:
+        return fail("La fecha no es válida.", 422)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("hidden"), bool):
+        return fail("Indicá si querés ocultar la marca.", 422)
+    with db.engine.begin() as connection:
+        if data["hidden"]:
+            insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
+            connection.execute(insert(HiddenContactActivityDay).values(user_id=g.crm_workspace_owner_id, day=selected).on_conflict_do_nothing(index_elements=["user_id", "day"]))
+        else:
+            connection.execute(HiddenContactActivityDay.__table__.delete().where(
+                HiddenContactActivityDay.user_id == g.crm_workspace_owner_id, HiddenContactActivityDay.day == selected))
+    return jsonify({"data": {"hidden": data["hidden"]}})
 
 
 @shared_contacts.get("/counts")

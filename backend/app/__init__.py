@@ -194,7 +194,7 @@ def create_app(test_config=None):
         if inspect(engine).get_table_names():
             raise click.ClickException("La base del vendedor no está vacía; no se modificó.")
         # Shared contacts live only in the primary database, not in seller workspaces.
-        db.metadata.create_all(bind=engine, tables=[table for table in db.metadata.sorted_tables if table.name not in ("shared_contact", "shared_contact_counter_reset", "lead_followup")])
+        db.metadata.create_all(bind=engine, tables=[table for table in db.metadata.sorted_tables if table.name not in ("shared_contact", "shared_contact_counter_reset", "lead_followup", "hidden_contact_activity_day")])
         # Copy only the reusable action templates, never customer data.
         from models import ActionTemplate
         templates = ActionTemplate.query.all()
