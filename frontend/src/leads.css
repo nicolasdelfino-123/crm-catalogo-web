@@ -32,3 +32,11 @@
 .leads-preview-names { max-height: 240px; overflow: auto; padding-left: 22px; font-size: 13px; }
 .leads-preview-pages { display: flex; gap: 8px; }
 @media (max-width: 600px) { .leads-card { padding: 16px; } .leads-search label, .leads-import label { flex-basis: 100%; } }
+.lead-followup-form, .lead-followup-filters { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 16px 0 24px; }
+.lead-followup-form label, .lead-followup-filters label { display: grid; gap: 6px; font-size: 12px; font-weight: 600; }
+.lead-followup-form .lead-followup-comment { flex-basis: 100%; }
+.lead-followup-comment textarea { width: min(100%, 600px); resize: vertical; }
+.lead-followup-item { padding: 15px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.lead-followup-item p { white-space: pre-wrap; color: var(--ink); }
+.lead-followup-item small { color: var(--muted); }
+.lead-followup-item button { margin-top: 10px; }

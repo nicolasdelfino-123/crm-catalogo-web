@@ -16,9 +16,55 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from models import SharedContact, SharedContactCounterReset, User, db
+from models import LeadFollowup, SharedContact, SharedContactCounterReset, User, db
 
 shared_contacts = Blueprint("shared_contacts", __name__)
+
+FOLLOWUP_STATUSES = {"interesado", "demo", "mas_tarde", "pendiente"}
+
+
+def followup_fields(row):
+    return {"id": row.id, "platform": row.platform, "name": row.name, "status": row.status,
+            "comment": row.comment, "contact_date": row.contact_date.isoformat(), "followup_date": row.followup_date.isoformat() if row.followup_date else None,
+            "created_at": row.created_at.isoformat() + "Z", "created_by": row.creator_name}
+
+
+@shared_contacts.get("/followups")
+def list_followups():
+    statement = select(LeadFollowup, User.name.label("creator_name")).join(User, User.id == LeadFollowup.created_by).where(LeadFollowup.owner_id == g.crm_workspace_owner_id).order_by(LeadFollowup.created_at.desc())
+    with db.engine.connect() as connection:
+        rows = connection.execute(statement).all()
+    return jsonify({"data": [followup_fields(row) for row in rows]})
+
+
+@shared_contacts.route("/followups", methods=["POST"])
+@shared_contacts.route("/followups/<int:followup_id>", methods=["PUT"])
+def save_followup(followup_id=None):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return fail("Ingresá datos válidos.", 422)
+    try:
+        name, normalized = normalize_contact(data.get("platform"), data.get("name"))
+        status = data.get("status")
+        comment = data.get("comment")
+        if status not in FOLLOWUP_STATUSES or not isinstance(comment, str) or not comment.strip() or len(comment) > 5000:
+            raise ValueError("Elegí un estado y escribí un comentario de hasta 5000 caracteres.")
+        followup_date = date.fromisoformat(data["followup_date"]) if data.get("followup_date") else None
+        contact_date = date.fromisoformat(data["contact_date"]) if data.get("contact_date") else datetime.now(ZoneInfo("America/Argentina/Cordoba")).date()
+    except (ValueError, TypeError) as exc:
+        return fail(str(exc) if str(exc) else "Fecha inválida.", 422)
+    values = dict(platform=data["platform"], name=name, status=status, comment=comment.strip(), contact_date=contact_date, followup_date=followup_date)
+    with db.engine.begin() as connection:
+        if followup_id is None:
+            insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
+            contact = insert(SharedContact).values(platform=data["platform"], name=name, normalized=normalized, created_by=g.crm_user_id, created_at=datetime.utcnow(), source="manual").on_conflict_do_nothing(index_elements=["platform", "normalized"])
+            connection.execute(contact)
+            connection.execute(LeadFollowup.__table__.insert().values(**values, owner_id=g.crm_workspace_owner_id, created_by=g.crm_user_id, created_at=datetime.utcnow()))
+        else:
+            result = connection.execute(LeadFollowup.__table__.update().where(LeadFollowup.id == followup_id, LeadFollowup.owner_id == g.crm_workspace_owner_id).values(status=status, comment=comment.strip(), contact_date=contact_date, followup_date=followup_date))
+            if not result.rowcount:
+                return fail("Seguimiento no encontrado.", 404)
+    return jsonify({"data": {"saved": True}}), 201 if followup_id is None else 200
 
 
 def fail(message, status=400):

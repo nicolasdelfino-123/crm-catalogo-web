@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
+import LeadFollowups from "../components/LeadFollowups";
 
 const networkLabel = { instagram: "Instagram", facebook: "Facebook" };
 
@@ -37,7 +38,8 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   useEffect(() => {
     const timer = window.setTimeout(refreshCounts, 0);
     window.addEventListener("focus", refreshCounts);
-    return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshCounts); };
+    window.addEventListener("crm-leads-updated", refreshCounts);
+    return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshCounts); window.removeEventListener("crm-leads-updated", refreshCounts); };
   }, [refreshCounts]);
 
   async function resetCounter() {
@@ -132,6 +134,7 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
         <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span>
       </div>)}</div>
     </section>}
+    <LeadFollowups api={api} />
     <section className="leads-card">
       <h3>Buscar un contacto</h3>
       <form className="leads-search" onSubmit={search}>

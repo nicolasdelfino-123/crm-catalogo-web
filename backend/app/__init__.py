@@ -1,6 +1,8 @@
 import os
 import json
+from datetime import timezone
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import click
 from dotenv import load_dotenv
@@ -11,7 +13,7 @@ from flask_jwt_extended import JWTManager, get_jwt_identity, verify_jwt_in_reque
 from sqlalchemy import create_engine, inspect, text
 from sqlalchemy.engine import make_url
 
-from models import User, db
+from models import LeadFollowup, User, db
 from auth import auth, users
 from routes import api
 from shared_contacts import shared_contacts
@@ -105,6 +107,7 @@ def create_app(test_config=None):
         if (
             request.path.startswith("/api/")
             and request.path != "/api/health"
+            and request.method != "OPTIONS"
             and not app.config.get("AUTH_DISABLED", False)
         ):
             verify_jwt_in_request()
@@ -128,6 +131,7 @@ def create_app(test_config=None):
                     return jsonify({"error": "Espacio no disponible"}), 404
             else:
                 selected = user
+            g.crm_workspace_owner_id = selected.id
             if not selected.is_admin:
                 engine = workspace_engines.get(selected.email.strip().lower())
                 if engine is None:
@@ -190,7 +194,7 @@ def create_app(test_config=None):
         if inspect(engine).get_table_names():
             raise click.ClickException("La base del vendedor no está vacía; no se modificó.")
         # Shared contacts live only in the primary database, not in seller workspaces.
-        db.metadata.create_all(bind=engine, tables=[table for table in db.metadata.sorted_tables if table.name not in ("shared_contact", "shared_contact_counter_reset")])
+        db.metadata.create_all(bind=engine, tables=[table for table in db.metadata.sorted_tables if table.name not in ("shared_contact", "shared_contact_counter_reset", "lead_followup")])
         # Copy only the reusable action templates, never customer data.
         from models import ActionTemplate
         templates = ActionTemplate.query.all()
@@ -205,6 +209,13 @@ def create_app(test_config=None):
     with app.app_context():
         db.create_all()
         inspector = inspect(db.engine)
+        if "contact_date" not in {column["name"] for column in inspector.get_columns("lead_followup")}:
+            with db.engine.begin() as connection:
+                connection.execute(text("ALTER TABLE lead_followup ADD COLUMN contact_date DATE"))
+                rows = connection.execute(db.select(LeadFollowup.id, LeadFollowup.created_at)).all()
+                for row in rows:
+                    local_date = row.created_at.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Argentina/Cordoba")).date()
+                    connection.execute(LeadFollowup.__table__.update().where(LeadFollowup.id == row.id).values(contact_date=local_date))
         if "position" not in {column["name"] for column in inspector.get_columns("pending_note")}:
             db.session.execute(text("ALTER TABLE pending_note ADD COLUMN position INTEGER DEFAULT 0 NOT NULL"))
             db.session.commit()

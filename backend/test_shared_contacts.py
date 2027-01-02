@@ -175,3 +175,52 @@ def test_simultaneous_registration_keeps_one_shared_contact(shared_app):
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(register, (admin, seller)))
     assert sorted(results) == [201, 409]
+
+
+def test_followups_are_scoped_to_selected_workspace(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    with shared_app.app_context():
+        seller_id = User.query.filter_by(email="seller@example.com").one().id
+    selected = {**admin, "X-CRM-Workspace": str(seller_id)}
+    payload = {"platform": "instagram", "name": "prospecto", "status": "demo", "comment": "Retomar la demo", "followup_date": "2027-01-10"}
+    assert client.post("/api/shared-contacts/followups", headers=seller, json=payload).status_code == 201
+    assert client.get("/api/shared-contacts/followups", headers=admin).get_json()["data"] == []
+    seller_list = client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"]
+    assert len(seller_list) == 1 and seller_list[0]["created_by"] == "Vendedor"
+    assert seller_list[0]["contact_date"] == datetime.now(ZoneInfo("America/Argentina/Cordoba")).date().isoformat()
+    assert client.get("/api/shared-contacts/followups", headers=selected).get_json()["data"] == seller_list
+    followup_id = seller_list[0]["id"]
+    updated = {**payload, "comment": "Hablar el lunes", "contact_date": "2027-01-02"}
+    assert client.put(f"/api/shared-contacts/followups/{followup_id}", headers=admin, json=updated).status_code == 404
+    assert client.put(f"/api/shared-contacts/followups/{followup_id}", headers=selected, json=updated).status_code == 200
+    assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"][0]["comment"] == "Hablar el lunes"
+    assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"][0]["contact_date"] == "2027-01-02"
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=prospecto", headers=admin).get_json()["data"]["exact"]
+    assert client.get("/api/shared-contacts/followups", headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
+
+
+def test_cors_preflight_succeeds_without_auth_but_requests_remain_protected(shared_app):
+    client = shared_app.test_client()
+    for path in ("/api/workspaces", "/api/dashboard/summary", "/api/shared-contacts/followups"):
+        response = client.options(path, headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "GET", "Access-Control-Request-Headers": "authorization,content-type,x-crm-workspace"})
+        assert response.status_code == 200
+        assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:5173"
+        assert client.get(path).status_code == 401
+
+
+def test_followup_contact_date_migrates_existing_records(shared_app):
+    from sqlalchemy import text
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    payload = {"platform": "instagram", "name": "migracion", "status": "demo", "comment": "Nota"}
+    assert client.post("/api/shared-contacts/followups", headers=admin, json=payload).status_code == 201
+    with shared_app.app_context():
+        with db.engine.begin() as connection:
+            connection.execute(text("UPDATE lead_followup SET created_at = '2027-01-03 01:00:00'"))
+            connection.execute(text("ALTER TABLE lead_followup DROP COLUMN contact_date"))
+    restarted = create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": shared_app.config["SQLALCHEMY_DATABASE_URI"], "JWT_SECRET_KEY": shared_app.config["JWT_SECRET_KEY"], "CRM_SELLER_DATABASES": shared_app.config["CRM_SELLER_DATABASES"]})
+    with restarted.test_client() as next_client:
+        next_admin = auth(next_client, "admin@example.com", "adminpass")
+        assert next_client.get("/api/shared-contacts/followups", headers=next_admin).get_json()["data"][0]["contact_date"] == "2027-01-02"

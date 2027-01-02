@@ -68,6 +68,19 @@ class SharedContactCounterReset(db.Model):
     reset_at = db.Column(db.DateTime, nullable=False)
 
 
+class LeadFollowup(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    owner_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    platform = db.Column(db.String(20), nullable=False)
+    name = db.Column(db.String(160), nullable=False)
+    status = db.Column(db.String(30), nullable=False)
+    comment = db.Column(db.Text, nullable=False)
+    contact_date = db.Column(db.Date, nullable=False)
+    followup_date = db.Column(db.Date)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+
+
 class Client(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), nullable=False, index=True)
