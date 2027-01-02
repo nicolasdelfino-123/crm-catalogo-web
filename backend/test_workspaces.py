@@ -48,7 +48,14 @@ def test_separate_workspaces_and_authorization(tmp_path):
     assert shared_response.status_code == 200
     shared = shared_response.get_json()["data"]
     assert len(shared) == 1 and shared[0]["conversation_content"] == "Conversación de ejemplo"
-    assert "email" not in shared[0] and "payment_amount" not in shared[0]
+    assert "email" not in shared[0] and "payment_amount" not in shared[0] and "status" not in shared[0]
+    assert client.get("/api/sales-conversations", headers=admin).get_json()["data"][0]["status"] == "active"
+    with app.app_context():
+        db.session.get(Client, 1).status = "cancelled"
+        db.session.commit()
+    assert "status" not in client.get("/api/shared-sales-conversations", headers=seller).get_json()["data"][0]
+    assert client.get("/api/sales-conversations", headers=admin).get_json()["data"][0]["status"] == "cancelled"
+    assert client.put("/api/clients/1/sales-process", headers=seller, json={"content": "cambio"}).status_code == 404
     assert client.put("/api/shared-sales-conversations", headers=seller, json={"content": "cambio"}).status_code == 405
     assert client.get("/api/shared-sales-conversations", headers=admin).status_code == 403
     assert client.get("/api/shared-sales-conversations", headers=other).status_code == 403

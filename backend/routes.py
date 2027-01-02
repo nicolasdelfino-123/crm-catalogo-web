@@ -698,7 +698,7 @@ def shared_sales_conversations():
             or not getattr(g, "crm_workspace_engine", None)
             or getattr(g, "crm_user_email", "") not in current_app.config["CRM_SHARED_SALES_EMAILS"]):
         return error("No tenés acceso a esta biblioteca.", 403)
-    statement = (select(Client.id, Client.name, Client.business_name, Client.status,
+    statement = (select(Client.id, Client.name, Client.business_name,
                         Client.sale_date, Client.signup_date, Client.sales_process,
                         Client.acquisition_source)
                  .where(Client.archived_at.is_(None), Client.status != "lead")
@@ -711,8 +711,7 @@ def shared_sales_conversations():
         content = client["sales_process"] or ""
         text_content = unescape(re.sub(r"<[^>]*>", "", content[len("__RICH_TEXT__"):])) if content.startswith("__RICH_TEXT__") else content
         result.append({"id": client["id"], "name": client["name"], "business_name": client["business_name"],
-                       "status": client["status"], "sale_date": iso(client["sale_date"]),
-                       "signup_date": iso(client["signup_date"]) if client["status"] != "no_signup" else None,
+                       "sale_date": iso(client["sale_date"]), "signup_date": iso(client["signup_date"]),
                        "conversation_content": content, "acquisition_source": client["acquisition_source"],
                        "has_conversation": bool(text_content.strip())})
     return ok(result)
