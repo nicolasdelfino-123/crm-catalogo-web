@@ -56,13 +56,17 @@
 .note-client{display:flex;align-items:center;gap:6px;min-width:0;flex:0 1 300px}
 .note-client-picker{position:relative;min-width:85px;max-width:150px;width:50%}
 .note-client-picker input{width:100%;height:30px;padding:0 6px;border:1px solid var(--theme-border, #cbd5cf);border-radius:5px;background:var(--theme-surface, #fff);color:var(--ink);font:inherit;font-size:12px}
-.note-client-options{position:absolute;z-index:10;top:100%;left:0;width:max-content;min-width:100%;max-width:280px;max-height:200px;overflow:auto;border:1px solid var(--theme-border, #cbd5cf);border-radius:5px;background:white;box-shadow:0 4px 12px #17211d24}
-.note-client-options button,.note-client-options span{display:block;width:100%;padding:7px 9px;border:0;background:white;text-align:left;font:inherit;font-size:12px;color:var(--ink)}
+.note-client-options{position:absolute;z-index:10;top:100%;left:0;width:max-content;min-width:100%;max-width:280px;max-height:200px;overflow:auto;border:1px solid var(--theme-border, #cbd5cf);border-radius:5px;background:var(--theme-surface, #fff);box-shadow:0 4px 12px #17211d24}
+.note-client-options button,.note-client-options span{display:block;width:100%;padding:7px 9px;border:0;background:var(--theme-surface, #fff);text-align:left;font:inherit;font-size:12px;color:var(--ink)}
 .note-client-options button:hover,.note-client-options button:focus{background:var(--theme-green-bg, #e1f3df)}
 .note-client-link{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:2px;border:0;background:transparent;color:var(--green);text-decoration:underline;cursor:pointer;font:inherit;font-size:12px}
 .note-client .badge{flex-shrink:0;white-space:nowrap}
 .note-priority{height:30px;max-width:90px;padding:0 4px;border:1px solid var(--theme-border, #cbd5cf);border-radius:5px;background:var(--theme-surface, #fff);font:inherit;font-size:12px;color:var(--ink)}
 .note-priority.priority-urgent{color:var(--theme-red, #a52b22);border-color:var(--theme-border, #dba19b);font-weight:700}
+.note-composer-fields{display:flex;flex-wrap:wrap;gap:16px;margin-top:12px;align-items:start}
+.note-composer-fields>label,.note-composer-client{display:grid;gap:6px;font-size:12px;font-weight:700}
+.note-composer-client>div{display:flex;align-items:center;gap:10px;font-weight:400}
+.note-composer-client .note-client-picker{width:200px;max-width:100%}
 .note-delete-confirm{flex-basis:100%;margin-top:0}
 .notes-completed-heading{padding:7px 16px}
 .notes-footnote{padding:8px 16px}

@@ -72,6 +72,12 @@ def test_separate_workspaces_and_authorization(tmp_path):
     assert names(admin) == ["Cliente privado"]
     assert client.put("/api/clients/1/sales-process", headers=seller, json={"content": "Texto propio"}).status_code == 200
     assert client.get("/api/shared-sales-conversations", headers=seller).get_json()["data"][0]["conversation_content"] == "Conversación de ejemplo"
+    note = client.post("/api/pending-notes", headers=seller, json={"text": "Llamar", "priority": "urgent", "client_id": 1})
+    assert note.status_code == 201
+    assert note.get_json()["data"]["client_name"] == "Venta compartida"
+    assert note.get_json()["data"]["priority"] == "urgent"
+    assert client.get("/api/pending-notes", headers=selected).get_json()["data"][0]["text"] == "Llamar"
+    assert client.get("/api/pending-notes", headers=admin).get_json()["data"] == []
     with app.app_context():
         account = User.query.filter_by(email="aureliano@example.com").one()
         account.is_active = False

@@ -310,11 +310,16 @@ def test_pending_notes_client_assignment(client, app):
     options = client.get("/api/pending-notes/clients").get_json()["data"]
     assert {row["id"] for row in options} == {active_id, cancelled_id}
     assert next(row for row in options if row["id"] == active_id)["service_stage"] == client.get(f"/api/clients/{active_id}").get_json()["data"]["service_stage"]
+    created = client.post("/api/pending-notes", json={"text": "Urgente con cliente", "priority": "urgent", "client_id": active_id})
+    assert created.status_code == 201
+    assert created.get_json()["data"]["priority"] == "urgent"
+    assert created.get_json()["data"]["client_id"] == active_id
+    assert client.post("/api/pending-notes", json={"text": "No válido", "priority": "urgent", "client_id": archived_id}).status_code == 422
     note = client.post("/api/pending-notes", json={"text": "Llamar"}).get_json()["data"]
     path = f'/api/pending-notes/{note["id"]}'
     saved = client.patch(path, json={"client_id": cancelled_id}).get_json()["data"]
     assert saved["client_name"] == "Cancelado"
-    assert client.get("/api/pending-notes").get_json()["data"][0]["client_id"] == cancelled_id
+    assert next(item for item in client.get("/api/pending-notes").get_json()["data"] if item["id"] == note["id"])["client_id"] == cancelled_id
     assert client.patch(path, json={"client_id": archived_id}).status_code == 422
     assert client.patch(path, json={"client_id": None}).get_json()["data"]["client_id"] is None
 

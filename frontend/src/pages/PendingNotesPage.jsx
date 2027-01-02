@@ -44,6 +44,8 @@ export default function PendingNotesPage({ api, DetailModal, ClientForm, badge, 
   const [text, setText] = useState("");
   const [composerOpen, setComposerOpen] = useState(false);
   const [color, setColor] = useState("none");
+  const [newPriority, setNewPriority] = useState("medium");
+  const [newClientId, setNewClientId] = useState(null);
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState(null);
@@ -182,13 +184,22 @@ export default function PendingNotesPage({ api, DetailModal, ClientForm, badge, 
       </div>
       <form id="pending-note-composer" hidden={!composerOpen} className={`note-composer note-${color}`} onSubmit={event => {
         event.preventDefault();
-        mutate("/pending-notes", "POST", { text, color }, saved => {
-          setNotes(current => [...current, saved]); setText(""); setComposerOpen(false);
+        mutate("/pending-notes", "POST", { text, color, priority: newPriority, client_id: newClientId }, saved => {
+          setNotes(current => [...current, saved]); setText(""); setNewPriority("medium"); setNewClientId(null); setComposerOpen(false);
         });
       }}>
         <label htmlFor="new-pending-note">Nueva nota</label>
         <textarea id="new-pending-note" value={text} maxLength={10000} required rows={3}
           placeholder="¿Qué tenés pendiente?" onChange={event => setText(event.target.value)} />
+        <div className="note-composer-fields">
+          <label>Prioridad<select className={`note-priority priority-${newPriority}`} value={newPriority} disabled={busy} onChange={event => setNewPriority(event.target.value)}>
+            <option value="urgent">Urgente</option><option value="medium">Media</option><option value="low">Baja</option>
+          </select></label>
+          <div className="note-composer-client"><span>Cliente (opcional)</span><div>
+            <ClientPicker note={{ id: "new", text: "nueva nota", client_id: newClientId }} clients={clients} disabled={busy || loading} onChange={setNewClientId} />
+            {newClientId && <span>{clientsById.get(newClientId)?.name}</span>}
+          </div></div>
+        </div>
         <div className="note-composer-actions"><ColorPicker value={color} onChange={setColor} disabled={busy} />
           <button className="primary" disabled={busy || loading || !text.trim()}><Plus size={17} />Agregar nota</button></div>
       </form>
