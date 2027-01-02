@@ -26,6 +26,9 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const [countsError, setCountsError] = useState(false);
   const [countsDate, setCountsDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
   const [resetBusy, setResetBusy] = useState(false);
+  const trimmedName = name.trim();
+  const looksLikeFacebook = platform === "instagram" && /\s/.test(trimmedName);
+  const looksLikeInstagram = platform === "facebook" && trimmedName.length >= 2 && !/\s/.test(trimmedName);
 
   const refreshCounts = useCallback(async () => {
     try { setCounts(await api(`/shared-contacts/counts${isAdmin && countsDate ? `?date=${countsDate}` : ""}`)); setCountsError(false); }
@@ -60,19 +63,21 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
     finally { if (version === requestVersion.current) setChecking(false); }
   }, [api]);
   useEffect(() => {
-    if (name.trim().length < 2) return undefined;
+    if (name.trim().length < 2 || looksLikeFacebook) return undefined;
     const versionRef = requestVersion;
     const version = ++versionRef.current;
     const timer = window.setTimeout(() => lookup(platform, name, version), 400);
     return () => { window.clearTimeout(timer); if (versionRef.current === version) versionRef.current++; };
-  }, [platform, name, lookup]);
+  }, [platform, name, lookup, looksLikeFacebook]);
   function search(event) {
     event.preventDefault();
+    if (looksLikeFacebook) return;
     setMessage("");
     lookup(platform, name, ++requestVersion.current);
   }
   async function add() {
     if (!result || result.exact || busy) return;
+    if (looksLikeInstagram && !window.confirm("Este dato no tiene espacios y podría ser de Instagram. ¿Confirmás que querés guardarlo en Facebook?")) return;
     if (result.similar.length && !window.confirm("Hay contactos parecidos. ¿Revisaste que sea una persona o cuenta diferente?")) return;
     setBusy(true); setError(""); setMessage("");
     try {
@@ -132,8 +137,13 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
       <form className="leads-search" onSubmit={search}>
         <label>Red<select value={platform} disabled={busy} onChange={(event) => changeSearch(event.target.value, name)}><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
         <label>{platform === "instagram" ? "Usuario o enlace de Instagram" : "Nombre y apellido de Facebook"}<input value={name} maxLength={300} disabled={busy} placeholder={platform === "instagram" ? "@usuario" : "Nombre y apellido"} onChange={(event) => changeSearch(platform, event.target.value)} required /></label>
-        <button className="primary" disabled={busy || checking || !name.trim()}><Search size={16} />Buscar</button>
+        <button className="primary" disabled={busy || checking || !trimmedName || looksLikeFacebook}><Search size={16} />Buscar</button>
       </form>
+      {(looksLikeFacebook || looksLikeInstagram) && <div className="leads-result leads-possible" role="status"><AlertTriangle size={18} /><div>
+        <strong>{looksLikeFacebook ? "Parece un nombre de Facebook" : "Parece una cuenta de Instagram"}</strong>
+        <p>{looksLikeFacebook ? "Los usuarios de Instagram no llevan espacios. Si es un nombre y apellido, cambiá a Facebook." : "El dato no tiene espacios. Si es una cuenta de Instagram, cambiá de red antes de buscar y guardar."}</p>
+        <button type="button" className="secondary small" disabled={busy} onClick={() => changeSearch(looksLikeFacebook ? "facebook" : "instagram", name)}>Cambiar a {looksLikeFacebook ? "Facebook" : "Instagram"}</button>
+      </div></div>}
       {checking && <p role="status">Buscando en la lista compartida…</p>}
       {error && <p className="leads-error" role="alert">{error}</p>}
       {message && <p className="leads-success" role="status">{message}</p>}
