@@ -33,9 +33,6 @@ def login_persistent():
     user = User.query.filter(db.func.lower(User.email) == email).first()
     if not user or not user.is_active or not password_matches(user.password, password):
         return jsonify({"error": "Credenciales incorrectas"}), 401
-    if not user.is_admin:
-        return jsonify({"error": "No tenés permisos de administrador"}), 403
-
     expires = timedelta(days=30)
     user.last_login = datetime.utcnow()
     db.session.commit()

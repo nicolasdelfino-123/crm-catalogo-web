@@ -37,10 +37,13 @@ const BACKEND_URL = import.meta.env.VITE_BACKEND_URL ||
     : window.location.origin);
 const API = `${BACKEND_URL.replace(/\/$/, "")}/api`;
 const TOKEN_KEY = "persistent_token";
+let selectedWorkspace = sessionStorage.getItem("crm-workspace") || "";
 const clearSession = () => {
   localStorage.removeItem(TOKEN_KEY);
   localStorage.removeItem("token");
   localStorage.removeItem("token_expiry");
+  sessionStorage.removeItem("crm-workspace");
+  selectedWorkspace = "";
 };
 const getToken = () => {
   const token = localStorage.getItem(TOKEN_KEY);
@@ -54,8 +57,8 @@ const getToken = () => {
 async function api(path, options = {}) {
   const token = getToken();
   const response = await fetch(`${API}${path}`, {
-    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...options.headers },
     ...options,
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(selectedWorkspace && path !== "/workspaces" ? { "X-CRM-Workspace": selectedWorkspace } : {}), ...options.headers },
   });
   const body = await response.json().catch(() => ({}));
   if (response.status === 401) {
@@ -72,7 +75,7 @@ async function api(path, options = {}) {
 async function downloadApiFile(path, filename) {
   const token = getToken();
   const response = await fetch(`${API}${path}`, {
-    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(selectedWorkspace ? { "X-CRM-Workspace": selectedWorkspace } : {}) },
   });
   if (response.status === 401) {
     clearSession();
@@ -340,7 +343,7 @@ function Login({ onAuthenticated }) {
       localStorage.setItem("token_expiry", String(expiry));
       const userResponse = await fetch(`${base}/user/me`, { headers: { Authorization: `Bearer ${data.access_token}` } });
       const user = await userResponse.json().catch(() => ({}));
-      if (!userResponse.ok || !user.is_admin) { clearSession(); throw new Error(user.error || "No tenés permisos de administrador"); }
+      if (!userResponse.ok) { clearSession(); throw new Error(user.error || "No se pudo iniciar sesión"); }
       onAuthenticated(user);
     } catch (loginError) {
       clearSession(); setError(loginError.message || "No se pudo conectar con el servidor");
@@ -349,7 +352,7 @@ function Login({ onAuthenticated }) {
   return (
     <main className="login-page"><ThemeToggle /><section className="login-card">
       <div className="login-brand"><span>F</span></div><p className="login-eyebrow">Catálogo Web</p>
-      <h1>Ingresá al CRM</h1><p className="login-copy">Usá tu cuenta de administrador para continuar.</p>
+      <h1>Ingresá al CRM</h1><p className="login-copy">Usá tu cuenta para continuar.</p>
       <form onSubmit={submit}>
         {error && <div className="login-error" role="alert">{error}</div>}
         <label>Email<input type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} required autoFocus /></label>
@@ -366,6 +369,8 @@ export default function App() {
   const [page, setPage] = useState("dashboard");
   const [visitedPages, setVisitedPages] = useState(() => new Set(["dashboard"]));
   const [session, setSession] = useState(() => ({ checking: Boolean(getToken()), user: null }));
+  const [workspaces, setWorkspaces] = useState([]);
+  const [workspace, setWorkspace] = useState(selectedWorkspace);
   const navigate = useCallback((nextPage) => {
     if (nextPage === "dashboard") {
       window.dispatchEvent(new Event("crm-dashboard-refresh"));
@@ -379,19 +384,28 @@ export default function App() {
     setPage(nextPage);
   }, []);
   useEffect(() => {
-    const expire = () => setSession({ checking: false, user: null });
+    const expire = () => { selectedWorkspace = ""; setWorkspace(""); setWorkspaces([]); setSession({ checking: false, user: null }); };
     window.addEventListener("crm-session-expired", expire);
     const token = getToken();
     if (token) {
       fetch(`${BACKEND_URL.replace(/\/$/, "")}/user/me`, { headers: { Authorization: `Bearer ${token}` } })
-        .then(async (response) => { const user = await response.json().catch(() => ({})); if (!response.ok || !user.is_admin) throw new Error(); setSession({ checking: false, user }); })
+        .then(async (response) => { const user = await response.json().catch(() => ({})); if (!response.ok) throw new Error(); setSession({ checking: false, user }); })
         .catch(() => { clearSession(); setSession({ checking: false, user: null }); });
     }
     return () => window.removeEventListener("crm-session-expired", expire);
   }, []);
+  useEffect(() => {
+    if (!session.user?.is_admin) return;
+    api("/workspaces").then(setWorkspaces).catch(() => setWorkspaces([]));
+  }, [session.user]);
   if (session.checking) return <div className="login-page"><Loading /></div>;
   if (!session.user) return <Login onAuthenticated={(user) => setSession({ checking: false, user })} />;
-  const logout = () => { clearSession(); setSession({ checking: false, user: null }); };
+  const logout = () => { selectedWorkspace = ""; setWorkspace(""); setWorkspaces([]); clearSession(); setSession({ checking: false, user: null }); };
+  const changeWorkspace = (value) => {
+    if (value) sessionStorage.setItem("crm-workspace", value);
+    else sessionStorage.removeItem("crm-workspace");
+    window.location.reload();
+  };
   const pages = {
     dashboard: <Dashboard goClients={() => navigate("clients")} goPendingNotes={() => navigate("pending-notes")} />,
     "pending-notes": <PendingNotesPage api={api} DetailModal={DetailModal} ClientForm={ClientForm} badge={badge} stageMonthNumber={stageMonthNumber} />,
@@ -407,8 +421,8 @@ export default function App() {
     prospecting: <Prospecting />,
   };
   return (
-    <AppShell activeTab={page} onNavigate={navigate} onLogout={logout}>
-      <TabPages activeTab={page} visitedTabs={visitedPages} pages={pages} />
+    <AppShell activeTab={page} onNavigate={navigate} onLogout={logout} workspaces={workspaces} workspace={workspace} onWorkspaceChange={changeWorkspace}>
+      <TabPages key={workspace} activeTab={page} visitedTabs={visitedPages} pages={pages} />
     </AppShell>
   );
 }

@@ -1,10 +1,19 @@
 from datetime import date, datetime
 from calendar import monthrange
 from decimal import Decimal
+from flask import g, has_request_context
 from flask_sqlalchemy import SQLAlchemy
+from flask_sqlalchemy.session import Session
 from sqlalchemy import UniqueConstraint
 
-db = SQLAlchemy()
+class WorkspaceSession(Session):
+    def get_bind(self, mapper=None, clause=None, bind=None, **kwargs):
+        if has_request_context() and getattr(g, "crm_workspace_engine", None) is not None:
+            return g.crm_workspace_engine
+        return super().get_bind(mapper=mapper, clause=clause, bind=bind, **kwargs)
+
+
+db = SQLAlchemy(session_options={"class_": WorkspaceSession})
 
 
 class PendingNote(db.Model):

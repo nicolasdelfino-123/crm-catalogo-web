@@ -1,12 +1,15 @@
 import os
+import json
+from pathlib import Path
 
 import click
 from dotenv import load_dotenv
-from flask import Flask, abort, jsonify, request, send_from_directory
+from flask import Flask, abort, g, jsonify, request, send_from_directory
 from flask_bcrypt import Bcrypt
 from flask_cors import CORS
-from flask_jwt_extended import JWTManager, verify_jwt_in_request
-from sqlalchemy import inspect, text
+from flask_jwt_extended import JWTManager, get_jwt_identity, verify_jwt_in_request
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 
 from models import User, db
 from auth import auth, users
@@ -53,6 +56,46 @@ def create_app(test_config=None):
     app.register_blueprint(auth, url_prefix="/auth")
     app.register_blueprint(users, url_prefix="/user")
 
+    # The existing database remains the administrator's workspace and the
+    # authentication database. Each seller uses a separate, explicitly
+    # provisioned database; never fall back to the administrator's database.
+    raw_workspaces = app.config.get("CRM_SELLER_DATABASES", os.getenv("CRM_SELLER_DATABASES", "{}"))
+    try:
+        workspaces = json.loads(raw_workspaces) if isinstance(raw_workspaces, str) else raw_workspaces
+        if not isinstance(workspaces, dict):
+            raise ValueError("se esperaba un objeto")
+        workspaces = {str(email).strip().lower(): str(uri) for email, uri in workspaces.items()}
+    except (TypeError, ValueError) as exc:
+        raise RuntimeError("CRM_SELLER_DATABASES debe ser un objeto JSON válido") from exc
+
+    def database_identity(uri):
+        url = make_url(uri)
+        if url.drivername.startswith("sqlite"):
+            if not url.database or url.database == ":memory:":
+                return ("sqlite-memory", uri)
+            path = Path(url.database)
+            if not path.is_absolute():
+                path = Path(app.instance_path) / path
+            return ("sqlite", str(path.resolve()))
+        if url.drivername.startswith("postgresql") and url.database:
+            # Reject equal database names even with different host aliases.
+            return ("postgresql", url.database)
+        raise RuntimeError("Las bases de vendedores deben ser SQLite o PostgreSQL")
+
+    primary_identity = database_identity(database_uri)
+    identities = {primary_identity}
+    workspace_engines = {}
+    for email, uri in workspaces.items():
+        identity = database_identity(uri)
+        if identity in identities or identity[0] == "sqlite-memory":
+            raise RuntimeError("Cada vendedor necesita una base propia distinta de la base principal")
+        identities.add(identity)
+        url = make_url(uri)
+        if identity[0] == "sqlite":
+            url = url.set(database=identity[1])
+        workspace_engines[email] = create_engine(url, pool_pre_ping=True)
+    app.extensions["crm_workspace_engines"] = workspace_engines
+
     @app.before_request
     def protect_crm_api():
         if (
@@ -61,6 +104,42 @@ def create_app(test_config=None):
             and not app.config.get("AUTH_DISABLED", False)
         ):
             verify_jwt_in_request()
+            try:
+                user = db.session.get(User, int(get_jwt_identity()))
+            except (ValueError, TypeError):
+                return jsonify({"error": "Sesión inválida"}), 401
+            if not user or not user.is_active:
+                return jsonify({"error": "Usuario inactivo o inexistente"}), 401
+            requested = request.headers.get("X-CRM-Workspace")
+            if requested:
+                if not user.is_admin:
+                    return jsonify({"error": "No tenés acceso a otros espacios"}), 403
+                if not requested.isdecimal():
+                    return jsonify({"error": "Espacio inválido"}), 400
+                selected = db.session.get(User, int(requested))
+                if not selected or not selected.is_active or selected.is_admin:
+                    return jsonify({"error": "Espacio no disponible"}), 404
+            else:
+                selected = user
+            if not selected.is_admin:
+                engine = workspace_engines.get(selected.email.strip().lower())
+                if engine is None:
+                    return jsonify({"error": "Espacio del vendedor no configurado"}), 503
+                g.crm_workspace_engine = engine
+
+    @app.get("/api/workspaces")
+    def list_workspaces():
+        # Only administrators can discover other accounts.
+        if app.config.get("AUTH_DISABLED", False):
+            return jsonify({"data": []})
+        # This endpoint must always query the authentication database.
+        if getattr(g, "crm_workspace_engine", None) is not None:
+            return jsonify({"error": "Acceso denegado"}), 403
+        user = db.session.get(User, int(get_jwt_identity()))
+        if not user or not user.is_admin:
+            return jsonify({"error": "Acceso denegado"}), 403
+        sellers = User.query.filter_by(is_admin=False, is_active=True).order_by(User.name).all()
+        return jsonify({"data": [{"id": seller.id, "name": seller.name} for seller in sellers if seller.email.strip().lower() in workspace_engines]})
 
     @app.get("/api/health")
     def health():
@@ -86,6 +165,34 @@ def create_app(test_config=None):
         db.session.add(user)
         db.session.commit()
         click.echo("Administrador creado correctamente.")
+
+    @app.cli.command("create-seller")
+    @click.option("--email", prompt="Email")
+    @click.option("--name", prompt="Nombre")
+    @click.password_option(prompt="Contraseña", confirmation_prompt=True)
+    def create_seller(email, name, password):
+        """Inicializa una base vacía configurada y crea una cuenta de vendedor."""
+        email = email.strip().lower()
+        if not email or not name.strip() or not password:
+            raise click.ClickException("Completá el email, nombre y contraseña.")
+        if User.query.filter(db.func.lower(User.email) == email).first():
+            raise click.ClickException("Ya existe un usuario con ese email.")
+        engine = workspace_engines.get(email)
+        if engine is None:
+            raise click.ClickException("Configurá primero una base separada para este email en CRM_SELLER_DATABASES.")
+        if inspect(engine).get_table_names():
+            raise click.ClickException("La base del vendedor no está vacía; no se modificó.")
+        db.metadata.create_all(bind=engine)
+        # Copy only the reusable action templates, never customer data.
+        from models import ActionTemplate
+        templates = ActionTemplate.query.all()
+        rows = [{column.name: getattr(template, column.name) for column in ActionTemplate.__table__.columns if column.name != "id"} for template in templates]
+        if rows:
+            with engine.begin() as connection:
+                connection.execute(ActionTemplate.__table__.insert(), rows)
+        db.session.add(User(email=email, name=name.strip(), password=bcrypt.generate_password_hash(password).decode("utf-8"), role="seller", is_admin=False, is_active=True))
+        db.session.commit()
+        click.echo("Vendedor creado correctamente.")
 
     with app.app_context():
         db.create_all()

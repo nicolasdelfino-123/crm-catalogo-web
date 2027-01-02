@@ -1,0 +1,83 @@
+from flask_bcrypt import generate_password_hash
+
+from app import create_app
+from models import Client, User, db
+
+
+def test_separate_workspaces_and_authorization(tmp_path):
+    app = create_app({
+        "TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'admin.db'}",
+        "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters",
+        "CRM_SELLER_DATABASES": {"aureliano@example.com": f"sqlite:///{tmp_path / 'seller.db'}"},
+    })
+    with app.app_context():
+        db.session.add(User(email="admin@example.com", name="Admin", password=generate_password_hash("adminpass").decode(), is_admin=True))
+        db.session.add(Client(name="Cliente privado", business_name="Privado"))
+        db.session.commit()
+    result = app.test_cli_runner().invoke(args=["create-seller"], input="aureliano@example.com\nAureliano\npassword123\npassword123\n")
+    assert result.exit_code == 0, result.output
+    client = app.test_client()
+
+    def login(email, password):
+        response = client.post("/auth/login-persistent", json={"email": email, "password": password})
+        assert response.status_code == 200
+        return {"Authorization": "Bearer " + response.get_json()["access_token"]}
+
+    admin = login("admin@example.com", "adminpass")
+    seller = login("aureliano@example.com", "password123")
+    spaces = client.get("/api/workspaces", headers=admin).get_json()["data"]
+    assert len(spaces) == 1 and spaces[0]["name"] == "Aureliano"
+    selected = {**admin, "X-CRM-Workspace": str(spaces[0]["id"])}
+
+    def names(headers):
+        response = client.get("/api/clients", headers=headers)
+        assert response.status_code == 200
+        return [item["name"] for item in response.get_json()["data"]["items"]]
+
+    assert names(admin) == ["Cliente privado"]
+    assert names(seller) == []
+    assert names(selected) == []
+    assert client.get("/api/clients/1", headers=seller).status_code == 404
+    assert client.get("/api/exports/business-master-report", headers=seller).get_json()["data"]["clients"] == []
+    assert client.get("/api/clients", headers={**seller, "X-CRM-Workspace": str(spaces[0]["id"])}).status_code == 403
+    assert client.get("/api/workspaces", headers=seller).status_code == 403
+    created = client.post("/api/clients", headers=seller, json={"name": "Venta de Aureliano", "business_name": "Negocio", "sale_date": "2026-07-01", "signup_date": "2026-07-01", "country": "Argentina", "currency": "ARS"})
+    assert created.status_code == 201
+    assert names(selected) == ["Venta de Aureliano"]
+    assert names(admin) == ["Cliente privado"]
+    assert client.patch("/api/clients/1", headers=selected, json={"name": "Venta compartida"}).status_code == 200
+    assert names(seller) == ["Venta compartida"]
+    assert names(admin) == ["Cliente privado"]
+    with app.app_context():
+        account = User.query.filter_by(email="aureliano@example.com").one()
+        account.is_active = False
+        db.session.commit()
+    assert client.get("/api/clients", headers=seller).status_code == 401
+    assert client.get("/api/clients", headers=selected).status_code == 404
+
+
+def test_rejects_using_main_database_for_seller(tmp_path):
+    import pytest
+    uri = f"sqlite:///{tmp_path / 'same.db'}"
+    with pytest.raises(RuntimeError, match="base propia"):
+        create_app({"TESTING": True, "SQLALCHEMY_DATABASE_URI": uri,
+                    "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters",
+                    "CRM_SELLER_DATABASES": {"seller@example.com": uri}})
+
+
+def test_unconfigured_seller_cannot_fall_back_to_admin_database(tmp_path):
+    app = create_app({"TESTING": True,
+                      "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'admin.db'}",
+                      "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters"})
+    with app.app_context():
+        db.session.add(User(email="seller@example.com", name="Vendedor", is_admin=False,
+                            password=generate_password_hash("password123").decode()))
+        db.session.add(Client(name="Privado", business_name="Privado"))
+        db.session.commit()
+    client = app.test_client()
+    login = client.post("/auth/login-persistent", json={"email": "seller@example.com", "password": "password123"})
+    token = login.get_json()["access_token"]
+    response = client.get("/api/clients", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 503
+    assert b"Privado" not in response.data

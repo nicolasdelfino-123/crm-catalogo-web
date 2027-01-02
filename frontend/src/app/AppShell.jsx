@@ -28,7 +28,7 @@ function Sidebar({ activeTab, onNavigate, open, onClose }) {
   );
 }
 
-function Header({ activeTab, onMenu, onLogout }) {
+function Header({ activeTab, onMenu, onLogout, workspaces, workspace, onWorkspaceChange }) {
   return (
     <header className="topbar">
       <IconButton label="Abrir menú" onClick={onMenu}><Menu /></IconButton>
@@ -39,6 +39,10 @@ function Header({ activeTab, onMenu, onLogout }) {
         }).format(new Date())}</p>
       </div>
       <div className="header-session">
+        {workspaces.length > 0 && <label className="workspace-selector"><span>Espacio</span><select aria-label="Seleccionar espacio" value={workspace} onChange={(event) => onWorkspaceChange(event.target.value)}>
+          <option value="">Mi CRM</option>
+          {workspaces.map((seller) => <option key={seller.id} value={seller.id}>{seller.name}</option>)}
+        </select></label>}
         <ThemeToggle />
         <div className="status-dot"><i />Sistema operativo</div>
         <button className="logout-btn" onClick={onLogout} title="Cerrar sesión">
@@ -49,7 +53,7 @@ function Header({ activeTab, onMenu, onLogout }) {
   );
 }
 
-export default function AppShell({ activeTab, onNavigate, onLogout, children }) {
+export default function AppShell({ activeTab, onNavigate, onLogout, children, workspaces, workspace, onWorkspaceChange }) {
   const [menuOpen, setMenuOpen] = useState(false);
   return (
     <div className="app-shell">
@@ -57,7 +61,7 @@ export default function AppShell({ activeTab, onNavigate, onLogout, children }) 
         onClose={() => setMenuOpen(false)} />
       {menuOpen && <div className="scrim" onClick={() => setMenuOpen(false)} />}
       <main>
-        <Header activeTab={activeTab} onMenu={() => setMenuOpen(true)} onLogout={onLogout} />
+        <Header activeTab={activeTab} onMenu={() => setMenuOpen(true)} onLogout={onLogout} workspaces={workspaces} workspace={workspace} onWorkspaceChange={onWorkspaceChange} />
         {children}
       </main>
     </div>
