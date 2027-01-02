@@ -146,3 +146,20 @@ def test_prospecting_channels_are_separate_and_keep_existing_activity(tmp_path):
     assert client.get("/api/prospecting", headers=admin).get_json()["data"]["logs"] == []
     weekly = [{"weekday": day, "channel": key, "target": day} for day in range(7)]
     assert client.put("/api/prospecting/goals", headers=seller, json={"week_start": "2026-06-29", "goals": weekly}).status_code == 200
+    assert client.post("/api/prospecting/channels", headers=seller, json={"name": "WhatsApp"}).status_code == 201
+    assert client.put("/api/prospecting/channels", headers=seller, json={"key": key, "name": "WhatsApp"}).status_code == 409
+    assert client.put("/api/prospecting/channels", headers=admin, json={"key": key, "name": "Otro"}).status_code == 403
+    renamed = client.put("/api/prospecting/channels", headers=selected, json={"key": key, "name": "Instagram nuevo"})
+    assert renamed.status_code == 200
+    new_key = renamed.get_json()["data"]["key"]
+    result = client.get("/api/prospecting", headers=seller).get_json()["data"]
+    assert any(log["channel"] == new_key and log["quantity"] == 4 for log in result["logs"])
+    assert any(outcome["channel"] == new_key and outcome["prices_sent"] == 2 and outcome["sales"] == 1 for outcome in result["outcomes"])
+    assert sorted(goal["target"] for goal in result["weekly_goals"] if goal["channel"] == new_key) == list(range(7))
+    assert not any(item["channel"] == key for section in ("logs", "outcomes", "weekly_goals") for item in result[section])
+    legacy = client.put("/api/prospecting/channels", headers=seller, json={"key": "instagram_nicodelfino", "name": "Instagram anterior"})
+    assert legacy.status_code == 200
+    result = client.get("/api/prospecting", headers=selected).get_json()["data"]
+    assert result["legacy_channels"] == []
+    assert any(log["channel"] == legacy.get_json()["data"]["key"] and log["quantity"] == 3 for log in result["logs"])
+    assert client.get("/api/prospecting", headers=admin).get_json()["data"]["logs"] == []

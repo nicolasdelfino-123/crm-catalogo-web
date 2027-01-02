@@ -78,6 +78,33 @@ export function createProspectingPage(dependencies) {
       finally { setSavingChannel(false); }
     }
 
+    async function renameChannel(key, currentName) {
+      if (savingChannel || saving || savingPlan) return;
+      if (Object.keys(draft).length || editingTotal || Object.values(editingPlans).some(Boolean)) {
+        setError("Guardá o cancelá los cambios pendientes antes de editar el nombre."); return;
+      }
+      const name = window.prompt("Nuevo nombre del canal", currentName);
+      if (name === null || !name.trim()) return;
+      setSavingChannel(true); setError(""); setMessage("");
+      try {
+        const updated = await api("/prospecting/channels", { method: "PUT", body: JSON.stringify({ key, name }) });
+        const remapGoals = (current) => Object.fromEntries(Object.entries(current).map(([entryKey, value]) => {
+          const first = entryKey.indexOf(":");
+          const second = entryKey.indexOf(":", first + 1);
+          return [second >= 0 && entryKey.slice(second + 1) === key ? entryKey.slice(0, second + 1) + updated.key : entryKey, value];
+        }));
+        setChannels((current) => current.map(([id, label]) => id === key ? [updated.key, updated.name] : [id, label]));
+        setData((current) => ({
+          logs: current.logs.map((item) => item.channel === key ? { ...item, channel: updated.key } : item),
+          outcomes: current.outcomes.map((item) => item.channel === key ? { ...item, channel: updated.key } : item),
+        }));
+        setGoals(remapGoals); setSavedGoals(remapGoals); setConfiguredGoals(remapGoals);
+        setPlanChannel((current) => current === key ? updated.key : current);
+        setPlanNotice(null); setMessage("Nombre actualizado; se conservaron los registros y objetivos.");
+      } catch (err) { setError(err.message || "No se pudo cambiar el nombre."); }
+      finally { setSavingChannel(false); }
+    }
+
     useEffect(() => {
       if (detailDate && dayDialog.current && !dayDialog.current.open) dayDialog.current.showModal();
     }, [detailDate]);
@@ -132,7 +159,7 @@ export function createProspectingPage(dependencies) {
     }
     async function saveTotal(event) {
       event.preventDefault();
-      if (!editingTotal || saving || !Object.keys(totalDraft).length) return;
+      if (!editingTotal || saving || savingChannel || !Object.keys(totalDraft).length) return;
       const entries = Object.entries(totalDraft).map(([channel, row]) => ({ channel, contacts: Number(row.contacts), prices_sent: Number(row.prices_sent), sales: Number(row.sales), previous: accumulatedRow(channel) }));
       if (entries.some((row) => [row.contacts, row.prices_sent, row.sales].some((value) => !Number.isInteger(value) || value < 0))) {
         setError("Usá cantidades enteras y positivas o dejá el campo vacío."); return;
@@ -156,7 +183,7 @@ export function createProspectingPage(dependencies) {
     }
     async function saveDay(event) {
       event.preventDefault();
-      if (view !== "day" || dayLocked || saving || !channels.length) return;
+      if (view !== "day" || dayLocked || saving || savingChannel || !channels.length) return;
       const entries = channels.map(([channel]) => {
         const row = draft[channel] || savedRow(selectedDate, channel);
         return { channel, contacts: Number(row.contacts), prices_sent: Number(row.prices_sent), sales: Number(row.sales) };
@@ -180,7 +207,7 @@ export function createProspectingPage(dependencies) {
     }
     async function savePlan(event) {
       event.preventDefault();
-      if (planLocked || savingPlan || !planChannel) return;
+      if (planLocked || savingPlan || savingChannel || !planChannel) return;
       const channel = planChannel;
       const payload = weekdays.map((_, weekday) => ({ weekday, channel, target: Number(goals[goalKey(weekday, channel, weekStart)]) || 0 }));
       if (payload.some(({ target }) => !Number.isInteger(target) || target < 0)) {
@@ -217,7 +244,7 @@ export function createProspectingPage(dependencies) {
       {editingTotal && <><button type="submit" className="primary" disabled={saving || savingPlan || !Object.keys(totalDraft).length}><Save size={16} />{saving ? "Guardando…" : "Guardar acumulado"}</button><button type="button" className="secondary" disabled={saving} onClick={() => { setEditingTotal(false); setTotalDraft({}); setError(""); }}>Cancelar edición</button></>}
     </div>;
     const dayActions = view === "day" && <div className="prospecting-day-actions">
-      <button key="save" type="submit" className="primary" disabled={!channels.length || dayLocked || saving || savingPlan}><Save size={16} />{saving ? "Guardando…" : "Guardar día"}</button>
+      <button key="save" type="submit" className="primary" disabled={!channels.length || dayLocked || saving || savingPlan || savingChannel}><Save size={16} />{saving ? "Guardando…" : "Guardar día"}</button>
       <button key="edit" type="button" className="secondary" disabled={!dayLocked || saving} onClick={() => { setEditingDate(selectedDate); setMessage(""); }}><Edit3 size={16} />Editar día</button>
       {daySaved && !dayLocked && <button type="button" className="secondary" disabled={saving} onClick={() => { setDraft({}); setEditingDate(null); setError(""); }}>Cancelar edición</button>}
     </div>;
@@ -238,7 +265,7 @@ export function createProspectingPage(dependencies) {
           <div className="prospecting-entry-table"><div className="prospecting-entry-row prospecting-entry-heading"><span>Canal</span><span>Contactados</span><span>Precios enviados</span><span>Ventas</span></div>
             {channels.map(([channel, label]) => {
               const row = rowFor(channel);
-              return <div className="prospecting-entry-row" key={channel}><div><strong>{label}</strong><small>{view === "total" ? "Todos los días registrados" : "Contactos, precios enviados y ventas reales"}</small></div>{[["contacts", "Contactados"], ["prices_sent", "Precios enviados"], ["sales", "Ventas"]].map(([field, title]) => <label key={field}><span>{title}</span><input aria-label={`${label}: ${title}`} type="number" min="0" step="1" inputMode="numeric" value={row[field] || ""} readOnly={view === "total" ? !editingTotal : dayLocked} disabled={saving} onFocus={(event) => event.target.select()} onChange={(event) => { (view === "total" ? setTotalDraft : setDraft)((current) => ({ ...current, [channel]: { ...row, [field]: event.target.value } })); setMessage(""); }} /></label>)}</div>;
+              return <div className="prospecting-entry-row" key={channel}><div><strong>{label}</strong>{canCreateChannel && <button type="button" className="text-btn" disabled={savingChannel || saving || savingPlan} onClick={() => renameChannel(channel, label)}>Editar nombre</button>}<small>{view === "total" ? "Todos los días registrados" : "Contactos, precios enviados y ventas reales"}</small></div>{[["contacts", "Contactados"], ["prices_sent", "Precios enviados"], ["sales", "Ventas"]].map(([field, title]) => <label key={field}><span>{title}</span><input aria-label={`${label}: ${title}`} type="number" min="0" step="1" inputMode="numeric" value={row[field] || ""} readOnly={view === "total" ? !editingTotal : dayLocked} disabled={saving || savingChannel} onFocus={(event) => event.target.select()} onChange={(event) => { (view === "total" ? setTotalDraft : setDraft)((current) => ({ ...current, [channel]: { ...row, [field]: event.target.value } })); setMessage(""); }} /></label>)}</div>;
             })}
           </div>
           <div className="prospecting-daily-footer"><div><strong>{dailyTotals.contacts}</strong> contactados <b>·</b> <strong>{dailyTotals.prices_sent}</strong> precios enviados <b>·</b> <strong>{dailyTotals.sales}</strong> ventas</div></div>
@@ -252,7 +279,7 @@ export function createProspectingPage(dependencies) {
             <div className="prospecting-plan-toolbar">
             <label className="prospecting-plan-channel">Canal<select className={channelConfigured(planChannel) ? "is-configured" : ""} value={planChannel} disabled={savingPlan || saving} onChange={(event) => setPlanChannel(event.target.value)}>{channels.map(([channel, label]) => <option key={channel} value={channel} className={channelConfigured(channel) ? "is-configured" : ""}>{channelConfigured(channel) ? `✓ ${label} · Configurado` : label}</option>)}</select></label>
               <div className="prospecting-day-actions">
-                <button type="submit" className="primary" disabled={!planChannel || planLocked || savingPlan || saving}><Save size={16} />{savingPlan ? "Guardando…" : "Guardar canal"}</button>
+                <button type="submit" className="primary" disabled={!planChannel || planLocked || savingPlan || saving || savingChannel}><Save size={16} />{savingPlan ? "Guardando…" : "Guardar canal"}</button>
                 <button type="button" className="secondary" disabled={!planLocked || savingPlan || saving} onClick={() => { setEditingPlans((current) => ({ ...current, [`${weekStart}:${planChannel}`]: true })); setPlanNotice(null); }}><Edit3 size={16} />Editar</button>
                 {planSaved && !planLocked && <button type="button" className="secondary" disabled={savingPlan} onClick={() => {
                   setGoals((current) => ({ ...current, ...Object.fromEntries(weekdays.map((_, weekday) => [goalKey(weekday, planChannel, weekStart), savedGoals[goalKey(weekday, planChannel, weekStart)] || 0])) }));
@@ -262,7 +289,7 @@ export function createProspectingPage(dependencies) {
             </div>
             {planNotice?.channel === planChannel && planNotice.weekStart === weekStart && <p role={planNotice.error ? "alert" : "status"} className={planNotice.error ? "prospecting-error" : "prospecting-success"}>{planNotice.text}</p>}
             <p className="prospecting-entry-note">Elegí un canal y definí cuántos mensajes querés enviar cada día. Se guarda solo para las fechas de esta semana y el canal seleccionado.</p>
-            <div className="prospecting-plan-days">{weekdays.map((day, weekday) => <label key={day}>{day}<small>{fmtDate(days[weekday])}</small><input aria-label={`${channels.find(([channel]) => channel === planChannel)?.[1]}, ${day} ${fmtDate(days[weekday])}`} type="number" min="0" step="1" inputMode="numeric" disabled={savingPlan || saving} readOnly={planLocked} value={goals[goalKey(weekday, planChannel, weekStart)] || ""} onChange={(event) => setGoals((current) => ({ ...current, [goalKey(weekday, planChannel, weekStart)]: event.target.value }))} /></label>)}</div>
+            <div className="prospecting-plan-days">{weekdays.map((day, weekday) => <label key={day}>{day}<small>{fmtDate(days[weekday])}</small><input aria-label={`${channels.find(([channel]) => channel === planChannel)?.[1]}, ${day} ${fmtDate(days[weekday])}`} type="number" min="0" step="1" inputMode="numeric" disabled={savingPlan || saving || savingChannel} readOnly={planLocked} value={goals[goalKey(weekday, planChannel, weekStart)] || ""} onChange={(event) => setGoals((current) => ({ ...current, [goalKey(weekday, planChannel, weekStart)]: event.target.value }))} /></label>)}</div>
             <p className="prospecting-entry-note">Este canal: <strong>{weekdays.reduce((sum, _, weekday) => sum + Number(goals[goalKey(weekday, planChannel, weekStart)] || 0), 0)} mensajes por semana</strong></p>
           </div>
           <div className="prospecting-plan-actions"><span>Objetivo guardado para estas fechas, entre todos los canales: <strong>{Object.entries(savedGoals).filter(([key]) => key.startsWith(`${weekStart}:`)).reduce((sum, [, value]) => sum + Number(value || 0), 0)} mensajes</strong></span></div>

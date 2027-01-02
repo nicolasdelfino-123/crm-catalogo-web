@@ -12,6 +12,7 @@ from datetime import date, datetime, timedelta
 from flask import Blueprint, jsonify, request, Response, current_app, g
 from cryptography.fernet import Fernet, InvalidToken
 from sqlalchemy import Integer, case, cast, func, or_, select
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from models import db, iso, Client, ClientAction, StandaloneAction, Payment, Expense, VpsAssignment, ClientMetric, ClientNote, ClientCredential, MessageLog, WorkLog, ProspectingWeekGoal, ProspectingGoal, ProspectingLog, ProspectingOutcome, ActionTemplate, SellingDay, MonthlySalesActivity
 
 api = Blueprint("api", __name__)
@@ -883,6 +884,48 @@ def prospecting_channel_create():
     db.session.add(ProspectingGoal(weekday=CUSTOM_CHANNEL_DAY, channel=key, target=0, configured=False))
     db.session.commit()
     return ok({"key": key, "name": name}, "Canal creado", 201)
+
+
+@api.put("/prospecting/channels")
+def prospecting_channel_rename():
+    if getattr(g, "crm_workspace_engine", None) is None:
+        return error("Los canales se editan en el espacio de un vendedor.", 403)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or not isinstance(data.get("key"), str) or not isinstance(data.get("name"), str):
+        return error("Elegí un canal y un nombre válido.", 422)
+    old_key = data["key"]
+    name = " ".join(data["name"].split())
+    if not name or len(name) > 53 or any(ord(char) < 32 for char in name):
+        return error("Escribí un nombre de canal de hasta 53 caracteres.", 422)
+    existing = custom_prospecting_channels()
+    is_custom = any(item.channel == old_key for item in existing)
+    is_legacy = old_key in PROSPECTING_CHANNELS and any(
+        model.query.filter_by(channel=old_key).first() is not None
+        for model in (ProspectingGoal, ProspectingWeekGoal, ProspectingLog, ProspectingOutcome)
+    )
+    if not is_custom and not is_legacy:
+        return error("No se encontró ese canal en este espacio.", 404)
+    if any(item.channel != old_key and item.channel[len(CUSTOM_CHANNEL_PREFIX):].casefold() == name.casefold() for item in existing):
+        return error("Ya existe un canal con ese nombre.", 409)
+    new_key = CUSTOM_CHANNEL_PREFIX + name
+    if new_key == old_key:
+        return ok({"key": old_key, "name": name})
+    models = (ProspectingGoal, ProspectingWeekGoal, ProspectingLog, ProspectingOutcome)
+    if any(model.query.filter_by(channel=new_key).first() is not None for model in models):
+        return error("Ya existen registros con ese nombre de canal.", 409)
+    try:
+        for model in models:
+            model.query.filter_by(channel=old_key).update({model.channel: new_key}, synchronize_session=False)
+        if is_legacy:
+            db.session.add(ProspectingGoal(weekday=CUSTOM_CHANNEL_DAY, channel=new_key, target=0, configured=False))
+        db.session.commit()
+    except IntegrityError:
+        db.session.rollback()
+        return error("El canal cambió. Recargá y volvé a intentar.", 409)
+    except SQLAlchemyError:
+        db.session.rollback()
+        return error("No se pudo actualizar el canal.", 500)
+    return ok({"key": new_key, "name": name}, "Nombre actualizado")
 
 
 @api.get("/prospecting")
