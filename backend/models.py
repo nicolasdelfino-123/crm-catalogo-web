@@ -75,6 +75,13 @@ class HiddenContactActivityDay(db.Model):
     hidden = db.Column(db.Boolean, nullable=False, default=False)
 
 
+class ContactPeriodReset(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    start_date = db.Column(db.Date, primary_key=True)
+    end_date = db.Column(db.Date, primary_key=True)
+    reset_at = db.Column(db.DateTime, nullable=False)
+
+
 class LeadFollowup(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     owner_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)

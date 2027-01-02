@@ -17,7 +17,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
-from models import HiddenContactActivityDay, LeadFollowup, SharedContact, SharedContactCounterReset, User, db
+from models import ContactPeriodReset, HiddenContactActivityDay, LeadFollowup, SharedContact, SharedContactCounterReset, User, db
 
 shared_contacts = Blueprint("shared_contacts", __name__)
 
@@ -269,18 +269,53 @@ def counts():
             return jsonify({"data": {"today": today}})
         rows = connection.execute(select(SharedContact.platform, func.count()).group_by(SharedContact.platform)).all()
         users = connection.execute(select(User.id, User.name).where(User.is_active.is_(True)).order_by(User.name)).all()
-        daily_rows = connection.execute(select(User.id, User.name, SharedContact.platform, func.count())
+        daily_rows = connection.execute(select(User.id, User.name, SharedContact.platform, SharedContact.created_at)
             .join(SharedContact, SharedContact.created_by == User.id)
             .where(SharedContact.source == "manual", SharedContact.created_at >= start, SharedContact.created_at < end)
-            .group_by(User.id, User.name, SharedContact.platform).order_by(User.name)).all()
+            .order_by(User.name)).all()
+        resets = connection.execute(select(ContactPeriodReset.user_id, ContactPeriodReset.start_date, ContactPeriodReset.end_date, ContactPeriodReset.reset_at).where(
+            ContactPeriodReset.start_date <= last_day, ContactPeriodReset.end_date >= local_day)).all()
     totals = {"instagram": 0, "facebook": 0}
     totals.update({platform: count for platform, count in rows if platform in totals})
     people = {user.id: {"id": user.id, "name": user.name, "instagram": 0, "facebook": 0} for user in users}
-    for user_id, name, platform, count in daily_rows:
+    for user_id, name, platform, created_at in daily_rows:
+        contact_day = created_at.replace(tzinfo=timezone.utc).astimezone(ZoneInfo("America/Argentina/Cordoba")).date()
+        if any(row.user_id == user_id and row.start_date <= contact_day <= row.end_date and created_at <= row.reset_at for row in resets):
+            continue
         if platform in totals:
             person = people.setdefault(user_id, {"id": user_id, "name": name, "instagram": 0, "facebook": 0})
-            person[platform] = count
-    return jsonify({"data": {"totals": totals, "today_by_user": list(people.values())}})
+            person[platform] += 1
+    return jsonify({"data": {"totals": totals, "today_by_user": list(people.values()), "period_start": local_day.isoformat(), "period_end": last_day.isoformat()}})
+
+
+@shared_contacts.route("/counts/period-reset", methods=["POST", "DELETE"])
+def period_reset():
+    if not getattr(g, "crm_user_is_admin", False):
+        return fail("Solo el administrador puede modificar estos totales.", 403)
+    data = request.get_json(silent=True)
+    try:
+        if not isinstance(data, dict) or isinstance(data.get("user_id"), bool) or not isinstance(data.get("user_id"), int):
+            raise ValueError()
+        start = date.fromisoformat(data["start"])
+        end = date.fromisoformat(data["end"])
+        if start > end or (end - start).days > 365:
+            raise ValueError()
+    except (ValueError, TypeError, KeyError):
+        return fail("Elegí un usuario y un período válidos.", 422)
+    with db.engine.begin() as connection:
+        if not connection.execute(select(User.id).where(User.id == data["user_id"], User.is_active.is_(True))).first():
+            return fail("Usuario no encontrado.", 404)
+        condition = (ContactPeriodReset.user_id == data["user_id"], ContactPeriodReset.start_date == start, ContactPeriodReset.end_date == end)
+        if request.method == "DELETE":
+            result = connection.execute(ContactPeriodReset.__table__.delete().where(*condition))
+            if not result.rowcount:
+                return fail("No hay un reinicio para recuperar en ese período.", 404)
+        else:
+            insert = pg_insert if db.engine.dialect.name == "postgresql" else sqlite_insert
+            reset_at = datetime.utcnow()
+            statement = insert(ContactPeriodReset).values(user_id=data["user_id"], start_date=start, end_date=end, reset_at=reset_at)
+            connection.execute(statement.on_conflict_do_update(index_elements=["user_id", "start_date", "end_date"], set_={"reset_at": reset_at}))
+    return jsonify({"data": {"saved": True}})
 
 
 @shared_contacts.post("/counts/reset")

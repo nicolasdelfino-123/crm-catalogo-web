@@ -26,6 +26,9 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const [importError, setImportError] = useState("");
   const [counts, setCounts] = useState(null);
   const [countsError, setCountsError] = useState(false);
+  const [countsLoadedKey, setCountsLoadedKey] = useState("");
+  const [periodActionBusy, setPeriodActionBusy] = useState(false);
+  const [periodActionMessage, setPeriodActionMessage] = useState("");
   const countsRequestVersion = useRef(0);
   const [countsDate, setCountsDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
   const [countsPeriod, setCountsPeriod] = useState("date");
@@ -39,7 +42,7 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const refreshCounts = useCallback(async () => {
     const selected = countsPeriod === "week" ? countsWeek : countsPeriod === "month" ? countsMonth : countsDate;
     const version = ++countsRequestVersion.current;
-    try { const data = await api(`/shared-contacts/counts${isAdmin && selected ? `?${countsPeriod}=${selected}` : ""}`); if (version === countsRequestVersion.current) { setCounts(data); setCountsError(false); } }
+    try { const data = await api(`/shared-contacts/counts${isAdmin && selected ? `?${countsPeriod}=${selected}` : ""}`); if (version === countsRequestVersion.current) { setCounts(data); setCountsLoadedKey(`${countsPeriod}:${selected}`); setCountsError(false); } }
     catch { if (version === countsRequestVersion.current) { setCounts(null); setCountsError(true); } }
   }, [api, isAdmin, countsDate, countsPeriod, countsWeek, countsMonth]);
   useEffect(() => {
@@ -48,6 +51,19 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
     window.addEventListener("crm-leads-updated", refreshCounts);
     return () => { window.clearTimeout(timer); window.removeEventListener("focus", refreshCounts); window.removeEventListener("crm-leads-updated", refreshCounts); };
   }, [refreshCounts]);
+
+  async function changePeriodCounts(person, restore) {
+    const value = countsPeriod === "date" ? countsDate : countsPeriod === "week" ? countsWeek : countsMonth;
+    if (!value || countsLoadedKey !== `${countsPeriod}:${value}` || periodActionBusy) return;
+    const action = restore ? "recuperar los contactos del período" : "poner en cero los contactos del período";
+    if (!window.confirm(`¿Querés ${action} para ${person.name}? Los contactos guardados no se borran.`)) return;
+    setPeriodActionBusy(true); setPeriodActionMessage("");
+    try {
+      await api("/shared-contacts/counts/period-reset", { method: restore ? "DELETE" : "POST", body: JSON.stringify({ user_id: person.id, start: counts.period_start, end: counts.period_end }) });
+      await refreshCounts(); setPeriodActionMessage(restore ? `Se recuperó el período de ${person.name}.` : `Se puso en cero el período de ${person.name}.`);
+    } catch (err) { setPeriodActionMessage(err.message); }
+    finally { setPeriodActionBusy(false); }
+  }
 
   async function resetCounter() {
     if (resetBusy || !window.confirm("¿Reiniciar tu contador? Los contactos guardados se conservarán.")) return;
@@ -145,8 +161,10 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
       {((countsPeriod === "week" && !countsWeek) || (countsPeriod === "month" && !countsMonth)) && <p>Elegí un período para consultar sus totales.</p>}
       {((countsPeriod === "date" && countsDate) || (countsPeriod === "week" && countsWeek) || (countsPeriod === "month" && countsMonth)) &&
       <div className="leads-daily">{counts.today_by_user.map((person) => <div className="leads-daily-row" key={person.id}>
-        <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span>
+        <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span><button type="button" className="secondary small" disabled={periodActionBusy || countsLoadedKey !== `${countsPeriod}:${countsPeriod === "date" ? countsDate : countsPeriod === "week" ? countsWeek : countsMonth}`} onClick={() => changePeriodCounts(person, false)}>Poner en cero</button><button type="button" className="secondary small" disabled={periodActionBusy || countsLoadedKey !== `${countsPeriod}:${countsPeriod === "date" ? countsDate : countsPeriod === "week" ? countsWeek : countsMonth}`} onClick={() => changePeriodCounts(person, true)}>Recuperar</button>
       </div>)}</div>}
+      {periodActionMessage && <p role="status">{periodActionMessage}</p>}
+      <p>Recuperar restaura el mismo período y usuario que pusiste en cero. Si hay otros períodos reiniciados que se superponen, seguirán aplicándose.</p>
     </section>}
     <LeadActivityCalendar api={api} />
     <LeadFollowups api={api} />

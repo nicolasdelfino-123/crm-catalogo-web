@@ -300,3 +300,27 @@ def test_activity_calendar_shows_only_selected_users_manual_contacts(shared_app)
     assert client.get(path, headers=admin).get_json()["data"]["days"][0]["count"] == 1
     assert client.get(path, headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
     assert client.get("/api/shared-contacts/activity-calendar?month=2027-13", headers=admin).status_code == 422
+
+
+def test_admin_can_reset_and_restore_period_without_deleting_contacts(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    with shared_app.app_context():
+        seller_id = User.query.filter_by(email="seller@example.com").one().id
+    today = datetime.now(ZoneInfo("America/Argentina/Cordoba")).date().isoformat()
+    payload = {"user_id": seller_id, "start": today, "end": today}
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": "antes"}).status_code == 201
+    assert client.post("/api/shared-contacts/counts/period-reset", headers=seller, json=payload).status_code == 403
+    assert client.post("/api/shared-contacts/counts/period-reset", headers=admin, json=payload).status_code == 200
+    def seller_total():
+        rows = client.get(f"/api/shared-contacts/counts?date={today}", headers=admin).get_json()["data"]["today_by_user"]
+        return next(row["instagram"] for row in rows if row["id"] == seller_id)
+    assert seller_total() == 0
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=antes", headers=admin).get_json()["data"]["exact"]
+    assert client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": "despues"}).status_code == 201
+    assert seller_total() == 1
+    assert client.delete("/api/shared-contacts/counts/period-reset", headers=seller, json=payload).status_code == 403
+    assert client.delete("/api/shared-contacts/counts/period-reset", headers=admin, json=payload).status_code == 200
+    assert seller_total() == 2
+    assert client.delete("/api/shared-contacts/counts/period-reset", headers=admin, json=payload).status_code == 404
