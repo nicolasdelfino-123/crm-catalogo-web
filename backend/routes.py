@@ -852,22 +852,63 @@ PROSPECTING_CHANNELS = {
     "facebook_group", "footer", "recommended",
 }
 
+# A weekday of -1 records a custom channel in the existing workspace data.
+# Real goals always use weekdays 0–6. This avoids altering existing schemas.
+CUSTOM_CHANNEL_DAY = -1
+CUSTOM_CHANNEL_PREFIX = "custom:"
+
+
+def custom_prospecting_channels():
+    return ProspectingGoal.query.filter_by(weekday=CUSTOM_CHANNEL_DAY).filter(ProspectingGoal.channel.startswith(CUSTOM_CHANNEL_PREFIX)).order_by(ProspectingGoal.id).all()
+
+
+def valid_prospecting_channels():
+    return PROSPECTING_CHANNELS | {item.channel for item in custom_prospecting_channels()}
+
+
+@api.post("/prospecting/channels")
+def prospecting_channel_create():
+    if getattr(g, "crm_workspace_engine", None) is None:
+        return error("Los canales personalizados se crean en el espacio de un vendedor.", 403)
+    data = request.get_json(silent=True) or {}
+    if not isinstance(data, dict) or not isinstance(data.get("name"), str):
+        return error("Escribí un nombre de canal válido.", 422)
+    name = " ".join(str(data.get("name") or "").split())
+    if not name or len(name) > 53 or any(ord(char) < 32 for char in name):
+        return error("Escribí un nombre de canal de hasta 53 caracteres.", 422)
+    existing = custom_prospecting_channels()
+    if any(item.channel[len(CUSTOM_CHANNEL_PREFIX):].casefold() == name.casefold() for item in existing):
+        return error("Ya existe un canal con ese nombre.", 409)
+    key = CUSTOM_CHANNEL_PREFIX + name
+    db.session.add(ProspectingGoal(weekday=CUSTOM_CHANNEL_DAY, channel=key, target=0, configured=False))
+    db.session.commit()
+    return ok({"key": key, "name": name}, "Canal creado", 201)
+
 
 @api.get("/prospecting")
 def prospecting_list():
-    goals = ProspectingGoal.query.order_by(ProspectingGoal.weekday, ProspectingGoal.channel).all()
+    goals = ProspectingGoal.query.filter(ProspectingGoal.weekday != CUSTOM_CHANNEL_DAY).order_by(ProspectingGoal.weekday, ProspectingGoal.channel).all()
     logs = ProspectingLog.query.order_by(ProspectingLog.activity_date.desc(), ProspectingLog.id.desc()).all()
     outcomes = ProspectingOutcome.query.order_by(ProspectingOutcome.activity_date.desc(), ProspectingOutcome.channel).all()
+    weekly_goals = ProspectingWeekGoal.query.order_by(ProspectingWeekGoal.week_start, ProspectingWeekGoal.weekday).all()
+    legacy = {item.channel for item in logs if item.quantity > 0}
+    legacy.update(item.channel for item in outcomes if item.demos > 0 or item.sales > 0)
+    legacy.update(item.channel for item in goals if item.target > 0)
+    legacy.update(item.channel for item in weekly_goals if item.target > 0)
     return ok({
         "goals": [item.to_dict() for item in goals],
-        "weekly_goals": [item.to_dict() for item in ProspectingWeekGoal.query.order_by(ProspectingWeekGoal.week_start, ProspectingWeekGoal.weekday).all()],
+        "weekly_goals": [item.to_dict() for item in weekly_goals],
         "logs": [item.to_dict() for item in logs],
         "outcomes": [item.to_dict() for item in outcomes],
+        "custom_channels": [{"key": item.channel, "name": item.channel[len(CUSTOM_CHANNEL_PREFIX):]} for item in custom_prospecting_channels()],
+        "seller_workspace": getattr(g, "crm_workspace_engine", None) is not None,
+        "legacy_channels": sorted(legacy & PROSPECTING_CHANNELS),
     })
 
 
 @api.put("/prospecting/daily")
 def prospecting_daily_save():
+    valid_channels = valid_prospecting_channels()
     data = request.get_json(silent=True) or {}
     try:
         activity_date = parse_date(data.get("activity_date"))
@@ -879,7 +920,7 @@ def prospecting_daily_save():
         for row in rows:
             channel = row.get("channel")
             values = [row.get(key, 0) for key in ("contacts", "prices_sent", "sales")]
-            if channel not in PROSPECTING_CHANNELS or channel in seen:
+            if channel not in valid_channels or channel in seen:
                 raise ValueError()
             if any(type(value) is not int or value < 0 for value in values):
                 raise ValueError()
@@ -919,6 +960,7 @@ def prospecting_daily_save():
 
 @api.put("/prospecting/totals")
 def prospecting_totals_save():
+    valid_channels = valid_prospecting_channels()
     data = request.get_json(silent=True) or {}
     try:
         activity_date = parse_date(data.get("activity_date"))
@@ -930,7 +972,7 @@ def prospecting_totals_save():
             channel = row.get("channel")
             values = [row.get(key) for key in ("contacts", "prices_sent", "sales")]
             previous = row.get("previous")
-            if channel not in PROSPECTING_CHANNELS or channel in seen or not isinstance(previous, dict):
+            if channel not in valid_channels or channel in seen or not isinstance(previous, dict):
                 raise ValueError()
             old_values = [previous.get(key) for key in ("contacts", "prices_sent", "sales")]
             if any(type(value) is not int or value < 0 for value in values + old_values):
@@ -987,6 +1029,7 @@ def prospecting_totals_save():
 
 @api.put("/prospecting/goals")
 def prospecting_goals_save():
+    valid_channels = valid_prospecting_channels()
     data = request.get_json(silent=True) or {}
     goals = data.get("goals")
     if not isinstance(goals, list):
@@ -1000,7 +1043,7 @@ def prospecting_goals_save():
             seen = set()
             for value in goals:
                 weekday, channel, target = value.get("weekday"), value.get("channel"), value.get("target")
-                if type(weekday) is not int or weekday not in range(7) or channel not in PROSPECTING_CHANNELS:
+                if type(weekday) is not int or weekday not in range(7) or channel not in valid_channels:
                     raise ValueError()
                 if type(target) is not int or target < 0 or (weekday, channel) in seen:
                     raise ValueError()
@@ -1023,7 +1066,7 @@ def prospecting_goals_save():
             channel = str(value.get("channel") or "").strip()
         except (ValueError, TypeError, AttributeError):
             return error("Revisá las cantidades planificadas", 422)
-        if weekday not in range(7) or channel not in PROSPECTING_CHANNELS or target < 0:
+        if weekday not in range(7) or channel not in valid_channels or target < 0:
             return error("La planificación contiene valores inválidos", 422)
         goal = ProspectingGoal.query.filter_by(weekday=weekday, channel=channel).first()
         if goal is None:
@@ -1032,11 +1075,12 @@ def prospecting_goals_save():
         goal.target = target
         goal.configured = True
     db.session.commit()
-    return ok([item.to_dict() for item in ProspectingGoal.query.all()], "Planificación guardada")
+    return ok([item.to_dict() for item in ProspectingGoal.query.filter(ProspectingGoal.weekday != CUSTOM_CHANNEL_DAY).all()], "Planificación guardada")
 
 
 @api.post("/prospecting/logs")
 def prospecting_logs_create():
+    valid_channels = valid_prospecting_channels()
     data = request.get_json(silent=True) or {}
     channel = str(data.get("channel") or "").strip()
     try:
@@ -1044,7 +1088,7 @@ def prospecting_logs_create():
         quantity = int(data.get("quantity") or 0)
     except (ValueError, TypeError):
         return error("Revisá la fecha y la cantidad", 422)
-    if channel not in PROSPECTING_CHANNELS:
+    if channel not in valid_channels:
         return error("Elegí un canal válido", 422)
     if quantity <= 0:
         return error("La cantidad debe ser mayor que cero", 422)
@@ -1058,6 +1102,7 @@ def prospecting_logs_create():
 
 @api.patch("/prospecting/logs/<int:log_id>")
 def prospecting_logs_update(log_id):
+    valid_channels = valid_prospecting_channels()
     item = ProspectingLog.query.get_or_404(log_id)
     data = request.get_json(silent=True) or {}
     channel = str(data.get("channel", item.channel) or "").strip()
@@ -1068,7 +1113,7 @@ def prospecting_logs_update(log_id):
         return error("Revisá la fecha y la cantidad", 422)
     if not activity_date:
         return error("Elegí una fecha válida", 422)
-    if channel not in PROSPECTING_CHANNELS:
+    if channel not in valid_channels:
         return error("Elegí un canal válido", 422)
     if quantity <= 0:
         return error("La cantidad debe ser mayor que cero", 422)
@@ -1090,6 +1135,7 @@ def prospecting_logs_delete(log_id):
 
 @api.put("/prospecting/outcomes")
 def prospecting_outcomes_save():
+    valid_channels = valid_prospecting_channels()
     data = request.get_json(silent=True) or {}
     channel = str(data.get("channel") or "").strip()
     try:
@@ -1100,7 +1146,7 @@ def prospecting_outcomes_save():
         return error("Revisá la fecha, los precios enviados y las ventas", 422)
     if not activity_date:
         return error("Elegí una fecha válida", 422)
-    if channel not in PROSPECTING_CHANNELS:
+    if channel not in valid_channels:
         return error("Elegí un canal válido", 422)
     if demos < 0 or sales < 0:
         return error("Los precios enviados y las ventas no pueden ser negativas", 422)
@@ -2401,7 +2447,7 @@ def build_business_master_export():
     expenses = Expense.query.order_by(Expense.expense_date.desc()).all()
     prospecting_logs = ProspectingLog.query.order_by(ProspectingLog.activity_date.desc()).all()
     prospecting_outcomes = ProspectingOutcome.query.order_by(ProspectingOutcome.activity_date.desc()).all()
-    prospecting_goals = ProspectingGoal.query.order_by(ProspectingGoal.weekday.asc()).all()
+    prospecting_goals = ProspectingGoal.query.filter(ProspectingGoal.weekday != CUSTOM_CHANNEL_DAY).order_by(ProspectingGoal.weekday.asc()).all()
     messages = MessageLog.query.order_by(MessageLog.sent_date.desc()).all()
     work_logs = WorkLog.query.order_by(WorkLog.work_date.desc()).all()
 

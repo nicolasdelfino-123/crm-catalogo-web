@@ -104,3 +104,45 @@ def test_unconfigured_seller_cannot_fall_back_to_admin_database(tmp_path):
     response = client.get("/api/clients", headers={"Authorization": f"Bearer {token}"})
     assert response.status_code == 503
     assert b"Privado" not in response.data
+
+
+def test_prospecting_channels_are_separate_and_keep_existing_activity(tmp_path):
+    app = create_app({"TESTING": True,
+        "SQLALCHEMY_DATABASE_URI": f"sqlite:///{tmp_path / 'admin.db'}",
+        "JWT_SECRET_KEY": "test-secret-key-with-at-least-32-characters",
+        "CRM_SELLER_DATABASES": {"aureliano@example.com": f"sqlite:///{tmp_path / 'seller.db'}"}})
+    with app.app_context():
+        db.session.add(User(email="admin@example.com", name="Admin", is_admin=True,
+                            password=generate_password_hash("adminpass").decode()))
+        db.session.commit()
+    created = app.test_cli_runner().invoke(args=["create-seller"], input="aureliano@example.com\nAureliano\npassword123\npassword123\n")
+    assert created.exit_code == 0, created.output
+    client = app.test_client()
+    def login(email, password):
+        response = client.post("/auth/login-persistent", json={"email": email, "password": password})
+        return {"Authorization": "Bearer " + response.get_json()["access_token"]}
+    admin = login("admin@example.com", "adminpass")
+    seller = login("aureliano@example.com", "password123")
+    space = client.get("/api/workspaces", headers=admin).get_json()["data"][0]["id"]
+    selected = {**admin, "X-CRM-Workspace": str(space)}
+
+    initial = client.get("/api/prospecting", headers=seller).get_json()["data"]
+    assert initial["seller_workspace"] is True and initial["custom_channels"] == [] and initial["legacy_channels"] == []
+    assert client.post("/api/prospecting/channels", headers=admin, json={"name": "Canal"}).status_code == 403
+    added = client.post("/api/prospecting/channels", headers=seller, json={"name": "Instagram Aureliano"})
+    assert added.status_code == 201
+    key = added.get_json()["data"]["key"]
+    assert client.post("/api/prospecting/channels", headers=seller, json={"name": "instagram aureliano"}).status_code == 409
+    assert client.get("/api/prospecting", headers=selected).get_json()["data"]["custom_channels"] == [{"key": key, "name": "Instagram Aureliano"}]
+    assert client.get("/api/prospecting", headers=admin).get_json()["data"]["custom_channels"] == []
+    saved = client.put("/api/prospecting/daily", headers=seller, json={"activity_date": "2026-07-01", "channels": [
+        {"channel": key, "contacts": 4, "prices_sent": 2, "sales": 1},
+        {"channel": "instagram_nicodelfino", "contacts": 3, "prices_sent": 0, "sales": 0}]})
+    assert saved.status_code == 200
+    result = client.get("/api/prospecting", headers=seller).get_json()["data"]
+    assert result["legacy_channels"] == ["instagram_nicodelfino"]
+    assert not any(goal["weekday"] == -1 for goal in result["goals"])
+    assert any(log["channel"] == key and log["quantity"] == 4 for log in result["logs"])
+    assert client.get("/api/prospecting", headers=admin).get_json()["data"]["logs"] == []
+    weekly = [{"weekday": day, "channel": key, "target": day} for day in range(7)]
+    assert client.put("/api/prospecting/goals", headers=seller, json={"week_start": "2026-06-29", "goals": weekly}).status_code == 200

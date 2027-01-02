@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Save, SlidersHorizontal, Edit3, X, Info } from "lucide-react";
 
 export function createProspectingPage(dependencies) {
-  const { api, ACQUISITION_OPTIONS: channels, fmtDate, fmtMonth, dateKey, fromDateKey, addDays, startOfWeek, IconButton } = dependencies;
+  const { api, ACQUISITION_OPTIONS: defaultChannels, fmtDate, fmtMonth, dateKey, fromDateKey, addDays, startOfWeek, IconButton } = dependencies;
   const weekdays = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"];
   const goalKey = (weekday, channel, weekStart) => `${weekStart}:${weekday}:${channel}`;
   const metrics = [
@@ -16,6 +16,10 @@ export function createProspectingPage(dependencies) {
   function Prospecting() {
     const today = dateKey();
     const [data, setData] = useState({ logs: [], outcomes: [] });
+    const [channels, setChannels] = useState([]);
+    const [canCreateChannel, setCanCreateChannel] = useState(false);
+    const [channelName, setChannelName] = useState("");
+    const [savingChannel, setSavingChannel] = useState(false);
     const [goals, setGoals] = useState({});
     const [savedGoals, setSavedGoals] = useState({});
     const [configuredGoals, setConfiguredGoals] = useState({});
@@ -33,7 +37,7 @@ export function createProspectingPage(dependencies) {
     const [selectedMetric, setSelectedMetric] = useState(null);
     const metricDialog = useRef(null);
     const [view, setView] = useState("day");
-    const [planChannel, setPlanChannel] = useState(channels[0][0]);
+    const [planChannel, setPlanChannel] = useState("");
     const [period, setPeriod] = useState("day");
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
@@ -43,6 +47,14 @@ export function createProspectingPage(dependencies) {
     const load = useCallback(async (refreshGoals = true) => {
       const next = await api("/prospecting");
       setData({ logs: next.logs, outcomes: next.outcomes || [] });
+      const available = next.seller_workspace
+        ? defaultChannels.filter(([key]) => (next.legacy_channels || []).includes(key)).map(([key], index) => [key, `Canal anterior ${index + 1}`])
+        : defaultChannels;
+      const custom = (next.custom_channels || []).map((item) => [item.key, item.name]);
+      const nextChannels = [...available, ...custom];
+      setChannels(nextChannels);
+      setCanCreateChannel(Boolean(next.seller_workspace));
+      setPlanChannel((current) => nextChannels.some(([key]) => key === current) ? current : nextChannels[0]?.[0] || "");
       if (refreshGoals) {
         const loadedGoals = Object.fromEntries((next.weekly_goals || []).map((item) => [goalKey(item.weekday, item.channel, item.week_start), item.target]));
         setGoals(loadedGoals); setSavedGoals(loadedGoals);
@@ -52,6 +64,19 @@ export function createProspectingPage(dependencies) {
     useEffect(() => {
       load().catch((err) => setError(err.message || "No se pudo cargar la prospección.")).finally(() => setLoading(false));
     }, [load]);
+
+    async function createChannel(event) {
+      event.preventDefault();
+      if (!channelName.trim() || savingChannel) return;
+      setSavingChannel(true); setError(""); setMessage("");
+      try {
+        const created = await api("/prospecting/channels", { method: "POST", body: JSON.stringify({ name: channelName }) });
+        setChannels((current) => [...current, [created.key, created.name]]);
+        setPlanChannel((current) => current || created.key);
+        setChannelName(""); setMessage("Canal creado en este espacio.");
+      } catch (err) { setError(err.message || "No se pudo crear el canal."); }
+      finally { setSavingChannel(false); }
+    }
 
     useEffect(() => {
       if (detailDate && dayDialog.current && !dayDialog.current.open) dayDialog.current.showModal();
@@ -131,7 +156,7 @@ export function createProspectingPage(dependencies) {
     }
     async function saveDay(event) {
       event.preventDefault();
-      if (view !== "day" || dayLocked || saving) return;
+      if (view !== "day" || dayLocked || saving || !channels.length) return;
       const entries = channels.map(([channel]) => {
         const row = draft[channel] || savedRow(selectedDate, channel);
         return { channel, contacts: Number(row.contacts), prices_sent: Number(row.prices_sent), sales: Number(row.sales) };
@@ -155,7 +180,7 @@ export function createProspectingPage(dependencies) {
     }
     async function savePlan(event) {
       event.preventDefault();
-      if (planLocked || savingPlan) return;
+      if (planLocked || savingPlan || !planChannel) return;
       const channel = planChannel;
       const payload = weekdays.map((_, weekday) => ({ weekday, channel, target: Number(goals[goalKey(weekday, channel, weekStart)]) || 0 }));
       if (payload.some(({ target }) => !Number.isInteger(target) || target < 0)) {
@@ -192,13 +217,18 @@ export function createProspectingPage(dependencies) {
       {editingTotal && <><button type="submit" className="primary" disabled={saving || savingPlan || !Object.keys(totalDraft).length}><Save size={16} />{saving ? "Guardando…" : "Guardar acumulado"}</button><button type="button" className="secondary" disabled={saving} onClick={() => { setEditingTotal(false); setTotalDraft({}); setError(""); }}>Cancelar edición</button></>}
     </div>;
     const dayActions = view === "day" && <div className="prospecting-day-actions">
-      <button key="save" type="submit" className="primary" disabled={dayLocked || saving || savingPlan}><Save size={16} />{saving ? "Guardando…" : "Guardar día"}</button>
+      <button key="save" type="submit" className="primary" disabled={!channels.length || dayLocked || saving || savingPlan}><Save size={16} />{saving ? "Guardando…" : "Guardar día"}</button>
       <button key="edit" type="button" className="secondary" disabled={!dayLocked || saving} onClick={() => { setEditingDate(selectedDate); setMessage(""); }}><Edit3 size={16} />Editar día</button>
       {daySaved && !dayLocked && <button type="button" className="secondary" disabled={saving} onClick={() => { setDraft({}); setEditingDate(null); setError(""); }}>Cancelar edición</button>}
     </div>;
 
     return <section className="page prospecting-page">
       <div className="page-intro"><div><h2>Prospección</h2><p>Registrá lo que hiciste y planificá tus objetivos para una semana con fechas.</p></div></div>
+      {canCreateChannel && <form className="prospecting-channel-form" onSubmit={createChannel}>
+        <label>Nuevo canal<input value={channelName} onChange={(event) => setChannelName(event.target.value)} maxLength={53} placeholder="Ej.: Instagram Aureliano" required /></label>
+        <button type="submit" className="secondary" disabled={savingChannel || saving || savingPlan}>{savingChannel ? "Creando…" : "Agregar canal"}</button>
+      </form>}
+      {canCreateChannel && !loading && !channels.length && <p>Creá tu primer canal para empezar a registrar tu prospección.</p>}
       {error && <p role="alert" className="prospecting-error">{error}</p>}
       {message && <p role="status" className="prospecting-success">{message}</p>}
       {loading ? <p role="status">Cargando prospección…</p> : <>
@@ -222,7 +252,7 @@ export function createProspectingPage(dependencies) {
             <div className="prospecting-plan-toolbar">
             <label className="prospecting-plan-channel">Canal<select className={channelConfigured(planChannel) ? "is-configured" : ""} value={planChannel} disabled={savingPlan || saving} onChange={(event) => setPlanChannel(event.target.value)}>{channels.map(([channel, label]) => <option key={channel} value={channel} className={channelConfigured(channel) ? "is-configured" : ""}>{channelConfigured(channel) ? `✓ ${label} · Configurado` : label}</option>)}</select></label>
               <div className="prospecting-day-actions">
-                <button type="submit" className="primary" disabled={planLocked || savingPlan || saving}><Save size={16} />{savingPlan ? "Guardando…" : "Guardar canal"}</button>
+                <button type="submit" className="primary" disabled={!planChannel || planLocked || savingPlan || saving}><Save size={16} />{savingPlan ? "Guardando…" : "Guardar canal"}</button>
                 <button type="button" className="secondary" disabled={!planLocked || savingPlan || saving} onClick={() => { setEditingPlans((current) => ({ ...current, [`${weekStart}:${planChannel}`]: true })); setPlanNotice(null); }}><Edit3 size={16} />Editar</button>
                 {planSaved && !planLocked && <button type="button" className="secondary" disabled={savingPlan} onClick={() => {
                   setGoals((current) => ({ ...current, ...Object.fromEntries(weekdays.map((_, weekday) => [goalKey(weekday, planChannel, weekStart), savedGoals[goalKey(weekday, planChannel, weekStart)] || 0])) }));
