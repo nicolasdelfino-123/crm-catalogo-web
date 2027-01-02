@@ -37,6 +37,16 @@ def list_followups():
     return jsonify({"data": [followup_fields(row) for row in rows]})
 
 
+@shared_contacts.delete("/followups/<int:followup_id>")
+def delete_followup(followup_id):
+    with db.engine.begin() as connection:
+        result = connection.execute(LeadFollowup.__table__.delete().where(
+            LeadFollowup.id == followup_id, LeadFollowup.owner_id == g.crm_workspace_owner_id))
+        if not result.rowcount:
+            return fail("Seguimiento no encontrado.", 404)
+    return jsonify({"data": {"deleted": True}})
+
+
 @shared_contacts.route("/followups", methods=["POST"])
 @shared_contacts.route("/followups/<int:followup_id>", methods=["PUT"])
 def save_followup(followup_id=None):

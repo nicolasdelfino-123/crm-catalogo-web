@@ -199,6 +199,10 @@ def test_followups_are_scoped_to_selected_workspace(shared_app):
     assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"][0]["contact_date"] == "2027-01-02"
     assert client.get("/api/shared-contacts/search?platform=instagram&q=prospecto", headers=admin).get_json()["data"]["exact"]
     assert client.get("/api/shared-contacts/followups", headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
+    assert client.delete(f"/api/shared-contacts/followups/{followup_id}", headers=admin).status_code == 404
+    assert client.delete(f"/api/shared-contacts/followups/{followup_id}", headers=selected).status_code == 200
+    assert client.get("/api/shared-contacts/followups", headers=seller).get_json()["data"] == []
+    assert client.get("/api/shared-contacts/search?platform=instagram&q=prospecto", headers=admin).get_json()["data"]["exact"]
 
 
 def test_cors_preflight_succeeds_without_auth_but_requests_remain_protected(shared_app):

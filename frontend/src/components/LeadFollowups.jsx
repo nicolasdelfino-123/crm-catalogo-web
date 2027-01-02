@@ -27,6 +27,16 @@ export default function LeadFollowups({ api }) {
     } catch (err) { setError(err.message); }
     finally { setBusy(false); }
   }
+  async function remove(item) {
+    if (busy || !window.confirm(`¿Eliminar el seguimiento de ${item.name}?`)) return;
+    setBusy(true); setError("");
+    try {
+      await api(`/shared-contacts/followups/${item.id}`, { method: "DELETE" });
+      if (editing === item.id) { setEditing(null); setForm(empty()); }
+      await load();
+    } catch (err) { setError(err.message); }
+    finally { setBusy(false); }
+  }
   const visible = items.filter((item) => item.name.toLocaleLowerCase().includes(filter.q.toLocaleLowerCase()) && (!filter.platform || item.platform === filter.platform) && (!filter.status || item.status === filter.status) && (!filter.created || new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(item.created_at)) === filter.created) && (!filter.contact || item.contact_date === filter.contact) && (!filter.next || item.followup_date === filter.next)).sort((a, b) => (a.followup_date || "9999").localeCompare(b.followup_date || "9999") || b.created_at.localeCompare(a.created_at));
   return <section className="leads-card lead-followups">
     <h3>Seguimiento de contactos</h3><p>Guardá interesados y notas en el espacio seleccionado. Al crear un seguimiento, el contacto también queda registrado para el equipo.</p>
@@ -55,7 +65,7 @@ export default function LeadFollowups({ api }) {
     {visible.map((item) => <article className="lead-followup-item" key={item.id}>
       <div><strong>{item.name}</strong> · {item.platform === "instagram" ? "Instagram" : "Facebook"} · {statuses[item.status]}</div>
       <p>{item.comment}</p><small>Contacto: {day(item.contact_date)} · Próximo contacto: {day(item.followup_date)} · Cargado por {item.created_by} el {new Date(item.created_at).toLocaleDateString("es-AR", { timeZone: "America/Argentina/Cordoba" })}</small>
-      <div><button type="button" className="secondary small" onClick={() => { setEditing(item.id); setForm({ name: item.name, platform: item.platform, status: item.status, comment: item.comment, contact_date: item.contact_date, followup_date: item.followup_date || "" }); }}>Editar</button></div>
+      <div><button type="button" className="secondary small" onClick={() => { setEditing(item.id); setForm({ name: item.name, platform: item.platform, status: item.status, comment: item.comment, contact_date: item.contact_date, followup_date: item.followup_date || "" }); }}>Editar</button>{" "}<button type="button" className="secondary small" disabled={busy} onClick={() => remove(item)}>Eliminar</button></div>
     </article>)}
     </div>
   </section>;
