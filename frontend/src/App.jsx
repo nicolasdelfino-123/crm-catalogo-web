@@ -14,6 +14,7 @@ import LeadsPage from "./pages/LeadsPage";
 import ThemeToggle from "./components/ThemeToggle";
 import AppShell from "./app/AppShell";
 import TabPages from "./app/TabPages";
+import { CRM_TABS } from "./app/navigation";
 import SalesConversationsPage from "./pages/SalesConversationsPage";
 import "./sales-conversations.css";
 import "./expenses.css";
@@ -45,6 +46,7 @@ const clearSession = () => {
   localStorage.removeItem("token");
   localStorage.removeItem("token_expiry");
   sessionStorage.removeItem("crm-workspace");
+  sessionStorage.removeItem("crm-workspace-return-page");
   selectedWorkspace = "";
 };
 const getToken = () => {
@@ -379,8 +381,11 @@ function Login({ onAuthenticated }) {
   );
 }
 export default function App() {
-  const [page, setPage] = useState("dashboard");
-  const [visitedPages, setVisitedPages] = useState(() => new Set(["dashboard"]));
+  const [page, setPage] = useState(() => {
+    const saved = sessionStorage.getItem("crm-workspace-return-page");
+    return CRM_TABS.some((tab) => tab.id === saved) ? saved : "dashboard";
+  });
+  const [visitedPages, setVisitedPages] = useState(() => new Set([page]));
   const [session, setSession] = useState(() => ({ checking: Boolean(getToken()), user: null }));
   const [workspaces, setWorkspaces] = useState([]);
   const [workspace, setWorkspace] = useState(selectedWorkspace);
@@ -397,6 +402,7 @@ export default function App() {
     setPage(nextPage);
   }, []);
   useEffect(() => {
+    sessionStorage.removeItem("crm-workspace-return-page");
     const expire = () => { selectedWorkspace = ""; setWorkspace(""); setWorkspaces([]); setSession({ checking: false, user: null }); };
     window.addEventListener("crm-session-expired", expire);
     const token = getToken();
@@ -417,6 +423,7 @@ export default function App() {
   const changeWorkspace = (value) => {
     if (value) sessionStorage.setItem("crm-workspace", value);
     else sessionStorage.removeItem("crm-workspace");
+    sessionStorage.setItem("crm-workspace-return-page", page);
     window.location.reload();
   };
   const pages = {
