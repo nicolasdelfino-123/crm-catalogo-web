@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Search, Upload, CheckCircle2, AlertTriangle } from "lucide-react";
 import LeadFollowups from "../components/LeadFollowups";
+import LeadActivityCalendar from "../components/LeadActivityCalendar";
 
 const networkLabel = { instagram: "Instagram", facebook: "Facebook" };
 
@@ -25,16 +26,22 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
   const [importError, setImportError] = useState("");
   const [counts, setCounts] = useState(null);
   const [countsError, setCountsError] = useState(false);
+  const countsRequestVersion = useRef(0);
   const [countsDate, setCountsDate] = useState(() => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Argentina/Cordoba", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()));
+  const [countsPeriod, setCountsPeriod] = useState("date");
+  const [countsWeek, setCountsWeek] = useState("");
+  const [countsMonth, setCountsMonth] = useState("");
   const [resetBusy, setResetBusy] = useState(false);
   const trimmedName = name.trim();
   const looksLikeFacebook = platform === "instagram" && /\s/.test(trimmedName);
   const looksLikeInstagram = platform === "facebook" && trimmedName.length >= 2 && !/\s/.test(trimmedName);
 
   const refreshCounts = useCallback(async () => {
-    try { setCounts(await api(`/shared-contacts/counts${isAdmin && countsDate ? `?date=${countsDate}` : ""}`)); setCountsError(false); }
-    catch { setCounts(null); setCountsError(true); }
-  }, [api, isAdmin, countsDate]);
+    const selected = countsPeriod === "week" ? countsWeek : countsPeriod === "month" ? countsMonth : countsDate;
+    const version = ++countsRequestVersion.current;
+    try { const data = await api(`/shared-contacts/counts${isAdmin && selected ? `?${countsPeriod}=${selected}` : ""}`); if (version === countsRequestVersion.current) { setCounts(data); setCountsError(false); } }
+    catch { if (version === countsRequestVersion.current) { setCounts(null); setCountsError(true); } }
+  }, [api, isAdmin, countsDate, countsPeriod, countsWeek, countsMonth]);
   useEffect(() => {
     const timer = window.setTimeout(refreshCounts, 0);
     window.addEventListener("focus", refreshCounts);
@@ -85,7 +92,7 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
     try {
       await api("/shared-contacts", { method: "POST", body: JSON.stringify({ platform, name }) });
       setResult(null); setName(""); setMessage("Contacto registrado para todo el equipo.");
-      refreshCounts();
+      window.dispatchEvent(new Event("crm-leads-updated"));
     } catch (err) { setResult(null); setError(`${err.message} Volvé a buscar para comprobar el estado.`); }
     finally { setBusy(false); }
   }
@@ -127,13 +134,21 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
       {countsError && <p className="leads-error" role="alert">No se pudo actualizar el contador. Intentá de nuevo.</p>}
     </section>
     {isAdmin && counts?.today_by_user && <section className="leads-card">
-      <h3>Contactos agregados por día</h3>
-      <p>Contactos agregados manualmente en la fecha elegida; no incluye importaciones ni se altera si un vendedor reinicia su contador.</p>
-      <label className="leads-date">Fecha <input type="date" value={countsDate} onChange={(event) => setCountsDate(event.target.value)} /></label>
+      <h3>Contactos agregados por período</h3>
+      <p>Contactos agregados manualmente en el período elegido; no incluye importaciones ni se altera si un vendedor reinicia su contador.</p>
+      <div className="lead-followup-filters">
+        <label>Ver por<select value={countsPeriod} onChange={(event) => setCountsPeriod(event.target.value)}><option value="date">Día</option><option value="week">Semana</option><option value="month">Mes</option></select></label>
+        {countsPeriod === "date" && <label>Fecha<input type="date" value={countsDate} onChange={(event) => setCountsDate(event.target.value)} /></label>}
+        {countsPeriod === "week" && <label>Semana<input type="week" value={countsWeek} onChange={(event) => setCountsWeek(event.target.value)} /></label>}
+        {countsPeriod === "month" && <label>Mes<input type="month" value={countsMonth} onChange={(event) => setCountsMonth(event.target.value)} /></label>}
+      </div>
+      {((countsPeriod === "week" && !countsWeek) || (countsPeriod === "month" && !countsMonth)) && <p>Elegí un período para consultar sus totales.</p>}
+      {((countsPeriod === "date" && countsDate) || (countsPeriod === "week" && countsWeek) || (countsPeriod === "month" && countsMonth)) &&
       <div className="leads-daily">{counts.today_by_user.map((person) => <div className="leads-daily-row" key={person.id}>
         <strong>{person.name}</strong><span>Instagram: {person.instagram}</span><span>Facebook: {person.facebook}</span><span>Total: {person.instagram + person.facebook}</span>
-      </div>)}</div>
+      </div>)}</div>}
     </section>}
+    <LeadActivityCalendar api={api} />
     <LeadFollowups api={api} />
     <section className="leads-card">
       <h3>Buscar un contacto</h3>
@@ -159,8 +174,9 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
         </div>
       </div>)}
     </section>
-    <section className="leads-card">
-      <h3>Importar contactos ya contactados</h3>
+    {isAdmin && <section className="leads-card">
+      <details className="leads-collapsible">
+      <summary><h3>Importar contactos ya contactados</h3></summary>
       <p>Subí cada archivo por separado y elegí su red. La primera fila debe tener una columna llamada <strong>CUENTA</strong>. Se ignoran las filas vacías y de un solo carácter. Hasta 20.000 filas y 8 MB por archivo; si necesitás más, dividilo en partes.</p>
       <form className="leads-import" onSubmit={previewImport}>
         <label>Red del archivo<select value={importPlatform} disabled={importBusy} onChange={(event) => { setImportPlatform(event.target.value); setPreview(null); setImportResult(null); }}><option value="instagram">Instagram</option><option value="facebook">Facebook</option></select></label>
@@ -181,6 +197,7 @@ export default function LeadsPage({ api, uploadApiFile, isAdmin }) {
         <button type="button" className="primary" disabled={importBusy || !preview.new_count} onClick={importContacts}>Importar como contactados</button>
       </div>}
       {importResult && <p className="leads-success" role="status">Se importaron {importResult.inserted} contactos. Ya registrados: {importResult.already_registered}. Filas omitidas: {importResult.skipped + importResult.invalid_count + importResult.file_duplicates}.</p>}
-    </section>
+      </details>
+    </section>}
   </section>;
 }

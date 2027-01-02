@@ -91,7 +91,9 @@ def test_import_preview_and_import_skip_markers_and_duplicates(shared_app):
     assert client.get("/api/shared-contacts/search?platform=facebook&q=Ana%20Perez", headers=seller).get_json()["data"]["exact"]
     assert client.get("/api/shared-contacts/counts", headers=admin).get_json()["data"]["totals"]["facebook"] == 2
     assert client.get("/api/shared-contacts/counts", headers=seller).get_json()["data"]["today"]["facebook"] == 0
-    again = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
+    assert client.post("/api/shared-contacts/import/preview", headers=seller, data=form(), content_type="multipart/form-data").status_code == 403
+    assert client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data").status_code == 403
+    again = client.post("/api/shared-contacts/import", headers=admin, data=form(), content_type="multipart/form-data")
     assert again.get_json()["data"]["inserted"] == 0 and again.get_json()["data"]["already_registered"] == 2
     assert client.post("/api/shared-contacts/import/preview", headers=admin, data={"file": (excel(["OTRA", "Persona"]), "wrong.xlsx"), "platform": "facebook"}, content_type="multipart/form-data").status_code == 422
 
@@ -133,7 +135,7 @@ def test_csv_and_bad_files_do_not_change_shared_data(shared_app):
     assert client.get("/api/shared-contacts/search?platform=instagram&q=nuevo", headers=admin).get_json()["data"]["exact"] is not None
 
 
-def test_ods_import_from_seller_is_visible_to_admin(shared_app):
+def test_ods_import_from_admin_is_visible_to_seller(shared_app):
     client = shared_app.test_client()
     admin = auth(client, "admin@example.com", "adminpass")
     seller = auth(client, "seller@example.com", "password123")
@@ -153,11 +155,11 @@ def test_ods_import_from_seller_is_visible_to_admin(shared_app):
             archive.writestr("content.xml", xml)
         file.seek(0)
         return {"file": (file, "contactos.ods"), "platform": "facebook"}
-    preview = client.post("/api/shared-contacts/import/preview", headers=seller, data=form(), content_type="multipart/form-data")
+    preview = client.post("/api/shared-contacts/import/preview", headers=admin, data=form(), content_type="multipart/form-data")
     assert preview.status_code == 200 and preview.get_json()["data"]["new_count"] == 1
-    imported = client.post("/api/shared-contacts/import", headers=seller, data=form(), content_type="multipart/form-data")
+    imported = client.post("/api/shared-contacts/import", headers=admin, data=form(), content_type="multipart/form-data")
     assert imported.status_code == 200 and imported.get_json()["data"]["inserted"] == 1
-    assert client.get("/api/shared-contacts/search?platform=facebook&q=maria%20perez", headers=admin).get_json()["data"]["exact"]
+    assert client.get("/api/shared-contacts/search?platform=facebook&q=maria%20perez", headers=seller).get_json()["data"]["exact"]
 
 
 def test_simultaneous_registration_keeps_one_shared_contact(shared_app):
@@ -228,3 +230,46 @@ def test_followup_contact_date_migrates_existing_records(shared_app):
     with restarted.test_client() as next_client:
         next_admin = auth(next_client, "admin@example.com", "adminpass")
         assert next_client.get("/api/shared-contacts/followups", headers=next_admin).get_json()["data"][0]["contact_date"] == "2027-01-02"
+
+
+def test_admin_contact_counts_support_week_and_month(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    for name in ("uno", "dos", "tres"):
+        assert client.post("/api/shared-contacts", headers=seller, json={"platform": "instagram", "name": name}).status_code == 201
+    with shared_app.app_context():
+        for name, timestamp in (("uno", datetime(2026, 12, 28, 3)), ("dos", datetime(2027, 1, 3, 2, 59)), ("tres", datetime(2027, 1, 4, 3))):
+            SharedContact.query.filter_by(name=name).one().created_at = timestamp
+        db.session.commit()
+    def seller_count(query):
+        data = client.get(f"/api/shared-contacts/counts?{query}", headers=admin).get_json()["data"]
+        return next(user["instagram"] for user in data["today_by_user"] if user["name"] == "Vendedor")
+    assert seller_count("week=2026-W53") == 2
+    assert seller_count("month=2027-01") == 2
+    assert seller_count("date=2027-01-02") == 1
+    assert client.get("/api/shared-contacts/counts?week=2026-W53", headers=seller).status_code == 403
+    assert client.get("/api/shared-contacts/counts?week=2027-W54", headers=admin).status_code == 422
+    assert client.get("/api/shared-contacts/counts?month=2027-13", headers=admin).status_code == 422
+
+
+def test_activity_calendar_shows_only_selected_users_manual_contacts(shared_app):
+    client = shared_app.test_client()
+    admin = auth(client, "admin@example.com", "adminpass")
+    seller = auth(client, "seller@example.com", "password123")
+    with shared_app.app_context():
+        seller_id = User.query.filter_by(email="seller@example.com").one().id
+    selected = {**admin, "X-CRM-Workspace": str(seller_id)}
+    for headers, name in ((seller, "vendedor"), (seller, "otro"), (admin, "propio")):
+        assert client.post("/api/shared-contacts", headers=headers, json={"platform": "instagram", "name": name}).status_code == 201
+    with shared_app.app_context():
+        SharedContact.query.filter_by(name="vendedor").one().created_at = datetime(2027, 1, 2, 2, 59)
+        SharedContact.query.filter_by(name="otro").one().created_at = datetime(2027, 1, 3, 3)
+        SharedContact.query.filter_by(name="propio").one().created_at = datetime(2027, 1, 4, 3)
+        db.session.commit()
+    path = "/api/shared-contacts/activity-calendar?month=2027-01"
+    assert client.get(path, headers=seller).get_json()["data"]["days"] == ["2027-01-01", "2027-01-03"]
+    assert client.get(path, headers=selected).get_json()["data"]["days"] == ["2027-01-01", "2027-01-03"]
+    assert client.get(path, headers=admin).get_json()["data"]["days"] == ["2027-01-04"]
+    assert client.get(path, headers={**seller, "X-CRM-Workspace": str(seller_id)}).status_code == 403
+    assert client.get("/api/shared-contacts/activity-calendar?month=2027-13", headers=admin).status_code == 422

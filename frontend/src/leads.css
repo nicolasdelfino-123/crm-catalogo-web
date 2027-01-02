@@ -40,3 +40,9 @@
 .lead-followup-item p { white-space: pre-wrap; color: var(--ink); }
 .lead-followup-item small { color: var(--muted); }
 .lead-followup-item button { margin-top: 10px; }
+.lead-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(32px, 1fr)); gap: 6px; max-width: 420px; margin-top: 16px; text-align: center; }
+.lead-calendar-grid strong { color: var(--muted); font-size: 12px; padding: 6px 0; }
+.lead-calendar-grid .lead-calendar-day, .lead-calendar-grid .lead-calendar-active { border: 1px solid var(--line); border-radius: 6px; padding: 10px 2px; font-size: 13px; }
+.lead-calendar-grid .lead-calendar-active { background: var(--theme-green-bg, #e6f4e9); color: var(--theme-green, #1f7450); border-color: var(--theme-green, #1f7450); font-weight: 700; }
+.leads-collapsible > summary { cursor: pointer; }
+.leads-collapsible > summary h3 { display: inline; margin-left: 8px; }

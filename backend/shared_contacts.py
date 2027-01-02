@@ -6,6 +6,7 @@ import re
 import unicodedata
 import zipfile
 import xml.etree.ElementTree as ET
+from calendar import monthrange
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -107,20 +108,65 @@ def fields(row):
     return {"id": row.id, "platform": row.platform, "name": row.name, "created_at": row.created_at.isoformat() if row.created_at else None}
 
 
+@shared_contacts.get("/activity-calendar")
+def activity_calendar():
+    month = request.args.get("month", "")
+    try:
+        if not re.fullmatch(r"\d{4}-\d{2}", month):
+            raise ValueError()
+        year, number = map(int, month.split("-"))
+        first = date(year, number, 1)
+        last = date(year, number, monthrange(year, number)[1])
+        if last == date.max:
+            raise ValueError()
+    except ValueError:
+        return fail("El mes no es válido.", 422)
+    zone = ZoneInfo("America/Argentina/Cordoba")
+    start = datetime.combine(first, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+    end = datetime.combine(last + timedelta(days=1), time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+    statement = select(SharedContact.created_at).where(SharedContact.created_by == g.crm_workspace_owner_id,
+        SharedContact.source == "manual", SharedContact.created_at >= start, SharedContact.created_at < end)
+    with db.engine.connect() as connection:
+        timestamps = connection.execute(statement).scalars().all()
+    days = sorted({value.replace(tzinfo=timezone.utc).astimezone(zone).date().isoformat() for value in timestamps})
+    return jsonify({"data": {"days": days}})
+
+
 @shared_contacts.get("/counts")
 def counts():
     local_day = datetime.now(ZoneInfo("America/Argentina/Cordoba")).date()
     selected_date = request.args.get("date")
-    if selected_date:
+    week = request.args.get("week")
+    month = request.args.get("month")
+    last_day = local_day
+    if selected_date or week or month:
         if not getattr(g, "crm_user_is_admin", False):
             return fail("No tenés permiso para consultar el historial.", 403)
         try:
-            local_day = date.fromisoformat(selected_date)
-        except ValueError:
+            if sum(bool(value) for value in (selected_date, week, month)) != 1:
+                raise ValueError()
+            if week:
+                if not re.fullmatch(r"\d{4}-W\d{2}", week):
+                    raise ValueError()
+                year, number = map(int, week.split("-W"))
+                local_day = date.fromisocalendar(year, number, 1)
+                last_day = date.fromisocalendar(year, number, 7)
+            elif month:
+                if not re.fullmatch(r"\d{4}-\d{2}", month):
+                    raise ValueError()
+                year, number = map(int, month.split("-"))
+                local_day = date(year, number, 1)
+                last_day = date(year, number, monthrange(year, number)[1])
+            else:
+                local_day = date.fromisoformat(selected_date)
+                last_day = local_day
+            if last_day == date.max:
+                raise ValueError()
+        except (ValueError, OverflowError):
             return fail("La fecha no es válida.", 422)
     start = datetime.combine(local_day, time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba"))
     start = start.astimezone(timezone.utc).replace(tzinfo=None)
-    end = datetime.combine(local_day + timedelta(days=1), time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba")).astimezone(timezone.utc).replace(tzinfo=None)
+    end = datetime.combine(last_day + timedelta(days=1), time.min, tzinfo=ZoneInfo("America/Argentina/Cordoba")).astimezone(timezone.utc).replace(tzinfo=None)
     with db.engine.connect() as connection:
         if not getattr(g, "crm_user_is_admin", False):
             reset = connection.execute(select(SharedContactCounterReset.reset_at).where(SharedContactCounterReset.user_id == g.crm_user_id)).scalar_one_or_none()
@@ -344,6 +390,8 @@ def read_import():
 
 @shared_contacts.post("/import/preview")
 def import_preview():
+    if not getattr(g, "crm_user_is_admin", False):
+        return fail("No tenés permiso para importar contactos.", 403)
     try:
         platform, contacts, report = read_import()
     except ValueError as exc:
@@ -361,8 +409,8 @@ def import_preview():
 
 @shared_contacts.post("/import")
 def import_contacts():
-    if not getattr(g, "crm_user_id", None):
-        return fail("Sesión inválida.", 401)
+    if not getattr(g, "crm_user_is_admin", False):
+        return fail("No tenés permiso para importar contactos.", 403)
     try:
         platform, contacts, report = read_import()
     except ValueError as exc:
